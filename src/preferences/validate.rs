@@ -13,11 +13,6 @@ impl Preferences {
         if self.writing.language.trim().is_empty() {
             bail!("writing.language must not be empty");
         }
-        if !self.models.endpoint.starts_with("http://")
-            && !self.models.endpoint.starts_with("https://")
-        {
-            bail!("models.endpoint must be an HTTP(S) URL");
-        }
         validate_ref(&self.branches.base)?;
         validate_remote(&self.branches.remote)?;
         let mut ids = HashSet::new();

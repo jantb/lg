@@ -101,6 +101,27 @@ impl App {
                     move || crate::github::create(&remote, &pr),
                 );
             }
+            GitHubAction::IssueComment { number, body } => {
+                let was_running = state.operation_job.is_some();
+                spawn_operation(state, "answering issue", OperationKind::GitHub, move || {
+                    crate::github::issue_comment(number, &body)
+                });
+                // An answer that could not even set off is not one to wait
+                // on: what was written stays a draft.
+                if was_running || state.operation_job.is_none() {
+                    state.github.issues.sending = None;
+                }
+            }
+            GitHubAction::CloseIssue { number } => {
+                spawn_operation(state, "closing issue", OperationKind::GitHub, move || {
+                    crate::github::close_issue(number)
+                })
+            }
+            GitHubAction::ReopenIssue { number } => {
+                spawn_operation(state, "reopening issue", OperationKind::GitHub, move || {
+                    crate::github::reopen_issue(number)
+                })
+            }
             GitHubAction::Clone { repo, dir } => start_clone(state, repo, dir),
             GitHubAction::OpenInBrowser { url } => match crate::github::open_in_browser(&url) {
                 Ok(()) => state.set_status(format!("opened {url}"), false),
@@ -123,6 +144,7 @@ impl App {
     pub(super) fn after_github_operation(&mut self, kind: OperationKind, succeeded: bool) {
         match kind {
             OperationKind::GitHub | OperationKind::OpenPullRequest => {
+                crate::panel::github::issues::after_answer(&mut self.state, succeeded);
                 crate::panel::github::after_action(&mut self.state)
             }
             OperationKind::SubmitReview => {

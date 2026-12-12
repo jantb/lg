@@ -1,11 +1,5 @@
 use ratatui::style::Color;
 
-pub const MTPLX_CHAT_ENDPOINT: &str = "http://localhost:8000/v1/chat/completions";
-pub const LLM_TEMPERATURE: f32 = 0.2;
-pub const LLM_TOP_P: f32 = 0.9;
-pub const LLM_NUM_PREDICT: i32 = 160;
-pub const LLM_MODEL: &str = "mtplx-qwen38-27b-optimized-speed";
-pub const LLM_MODEL_CHOICES: &[&str] = &["mtplx-qwen38-27b-optimized-speed"];
 /// Languages offered for generated prose. Free text still works, so this is a
 /// shortcut for the common picks rather than a closed set.
 pub const PR_LANGUAGE_CHOICES: &[&str] = &[
@@ -200,9 +194,8 @@ pub const COMMIT_LIST_LIMIT: usize = 200;
 
 /// How much context one review task may send.
 ///
-/// Bigger is not free. Prefill runs about an order of magnitude faster than
-/// decode, but it is still seconds per thousand tokens on a local model, and
-/// every byte of it is paid before the first token of the answer appears. This
+/// Bigger is not free. Every byte of it is read before the first token of the
+/// answer appears, and is paid for on every request that sends it. This
 /// sits well under what the model can hold on purpose: the limit worth tuning
 /// is the wait, not the window.
 ///

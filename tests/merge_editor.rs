@@ -564,8 +564,8 @@ fn a_file_the_local_model_settled_says_how_beside_each_conflict() {
     );
     app.state.modal = Modal::Conflict;
     app.render().unwrap();
-    find_label(&app, "local model took theirs", 0);
-    find_label(&app, "local model wrote its own merge", 0);
+    find_label(&app, "model took theirs", 0);
+    find_label(&app, "model wrote its own merge", 0);
 }
 
 #[test]

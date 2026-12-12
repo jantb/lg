@@ -245,14 +245,7 @@ fn draw_progress(state: &AppState, guided: &Guided, area: Rect, frame: &mut Fram
     if !state.ai_assist {
         spans.push(Span::styled("  AI off", LABEL));
     } else {
-        spans.push(Span::styled(
-            format!(
-                "  {} \u{b7} {}",
-                state.llm_provider.label(),
-                state.llm_model
-            ),
-            LABEL,
-        ));
+        spans.push(Span::styled(format!("  {}", state.llm_model), LABEL));
     }
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }

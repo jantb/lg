@@ -37,15 +37,7 @@ fn settings_saved_from_the_modal_win_over_preferences_already_set() {
         std::env::set_var("HOME", &home);
         std::env::set_var("LG_PREFERENCES_DIR", home.join("config"));
         std::env::set_var("LG_SETTINGS_DIR", home.join("legacy"));
-        std::env::set_var("LG_CONFIG_FILE", home.join("model"));
-        for name in [
-            "LG_LLM_MODEL",
-            "LG_LLM_PROVIDER",
-            "LG_MTPLX_CHAT_ENDPOINT",
-            "LG_MTPLX_URL",
-        ] {
-            std::env::remove_var(name);
-        }
+        std::env::remove_var("LG_LLM_MODEL");
     }
     lg::git::set_active_repo(&repo);
 
@@ -67,7 +59,7 @@ fn settings_saved_from_the_modal_win_over_preferences_already_set() {
     lg::preferences::save_category(
         Scope::Repository,
         "models",
-        serde_json::json!({"model": "repo-model", "provider": "local"}),
+        serde_json::json!({"claude_model": "repo-model"}),
     )
     .unwrap();
 
@@ -77,14 +69,16 @@ fn settings_saved_from_the_modal_win_over_preferences_already_set() {
         ..lg::settings::RepoSettings::default()
     })
     .unwrap();
-    lg::llm::save_llm_settings("saved-model", lg::llm::LlmProvider::Mtplx).unwrap();
+    lg::llm::save_llm_settings("saved-model").unwrap();
 
     let loaded = lg::settings::load();
     assert_eq!(loaded.pr_language, "English");
     assert_eq!(loaded.comment_style, "Conventional Commits");
-    assert_eq!(lg::preferences::load().config.models.model, "saved-model");
+    assert_eq!(
+        lg::preferences::load().config.models.claude_model,
+        "saved-model"
+    );
     assert_eq!(lg::llm::current_model(), "saved-model");
-    assert_eq!(lg::llm::current_provider(), lg::llm::LlmProvider::Mtplx);
 
     // Resetting from the modal takes back what it saved, so the preferences
     // underneath show through again.
@@ -94,5 +88,8 @@ fn settings_saved_from_the_modal_win_over_preferences_already_set() {
     let loaded = lg::settings::load();
     assert_eq!(loaded.pr_language, "Norwegian");
     assert_eq!(loaded.comment_style, "repo style");
-    assert_ne!(lg::preferences::load().config.models.model, "saved-model");
+    assert_ne!(
+        lg::preferences::load().config.models.claude_model,
+        "saved-model"
+    );
 }

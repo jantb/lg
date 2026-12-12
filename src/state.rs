@@ -165,12 +165,9 @@ pub struct AppState {
     pub llm_model: String,
     pub llm_model_input: String,
     pub llm_model_idx: usize,
-    /// Models the server said it serves, so the picker offers what will
-    /// actually answer rather than a list compiled into lg. Empty until the
-    /// server has been asked.
+    /// The Claude models the CLI offers, so the picker lists what will
+    /// actually answer rather than a list compiled into lg.
     pub llm_model_choices: Vec<String>,
-    pub llm_provider: crate::llm::LlmProvider,
-    pub llm_provider_idx: usize,
     pub llm_config_path: String,
     pub settings_field: SettingsField,
     pub settings_mode: SettingsMode,
@@ -206,7 +203,7 @@ pub struct AppState {
     /// Whether the model is asked for anything. Off, the commit message is
     /// typed by hand and conflicts and reviews are left alone.
     pub ai_assist: bool,
-    /// The model server could not be reached this session, so opening the
+    /// The model could not be reached this session, so opening the
     /// commit modal stops asking it. Ctrl+R still does, and saving the model
     /// settings clears this.
     pub model_server_unreachable: bool,
@@ -386,8 +383,6 @@ impl AppState {
             llm_model_input: String::new(),
             llm_model_idx: 0,
             llm_model_choices: Vec::new(),
-            llm_provider: crate::llm::current_provider(),
-            llm_provider_idx: 0,
             llm_config_path: crate::llm::config_file_display(),
             settings_field: SettingsField::Model,
             settings_mode: SettingsMode::Browse,

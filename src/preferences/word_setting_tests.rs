@@ -35,21 +35,16 @@ environments = [{ id = "dev", branch = "dev" }]
 promotions = [{ from = "feature", to = "dev", strategy = "ff-only" }]
 "#;
     let prefs = parse(text).expect("parses");
-    assert_eq!(prefs.models.provider, crate::llm::LlmProvider::Claude);
     assert_eq!(prefs.agents[0].adapter, Adapter::Codex);
     assert_eq!(prefs.agents[0].confinement, Confinement::Terrarium);
     assert_eq!(prefs.branches.promotions[0].strategy, Strategy::FfOnly);
     prefs.validate().expect("valid");
 
     let written = serde_json::to_value(&prefs).unwrap();
-    assert_eq!(written["models"]["provider"], "claude");
+    assert!(written["models"].get("provider").is_none(), "{written}");
     assert_eq!(written["agents"][0]["adapter"], "codex");
     assert_eq!(written["agents"][0]["confinement"], "terrarium");
     assert_eq!(written["branches"]["promotions"][0]["strategy"], "ff-only");
-    assert_eq!(
-        serde_json::to_value(Preferences::default()).unwrap()["models"]["provider"],
-        "local"
-    );
 }
 
 #[test]
@@ -61,11 +56,32 @@ fn a_word_outside_the_list_is_refused_saying_what_is_allowed() {
     assert!(err.contains("unknown agent adapter bogus"), "{err}");
     let err = parse(&agent("confinement", "jail")).unwrap_err();
     assert!(err.contains("terrarium, agent or direct"), "{err}");
-    let err = parse("version = 1\n[models]\nprovider = \"gpt\"\n").unwrap_err();
-    assert!(err.contains("local, claude"), "{err}");
     let err = parse(
         "version = 1\n[branches]\npromotions = [{ from = \"feature\", to = \"dev\", strategy = \"rebase\" }]\n",
     )
     .unwrap_err();
     assert!(err.contains("merge, squash or ff-only"), "{err}");
+}
+
+/// A file from when lg could talk to a local chat endpoint still names one.
+/// The whole file is not thrown out over it; those keys are read and dropped.
+#[test]
+fn a_file_naming_the_local_endpoint_still_reads() {
+    let text = r#"
+version = 1
+[models]
+provider = "local"
+model = "mtplx-qwen38-27b-optimized-speed"
+endpoint = "http://localhost:8000/v1/chat/completions"
+claude_model = "opus"
+"#;
+    let prefs = parse(text).expect("parses");
+    prefs.validate().expect("valid");
+    assert_eq!(prefs.models.claude_model, "opus");
+
+    let written = serde_json::to_value(&prefs).unwrap();
+    assert_eq!(
+        written["models"],
+        serde_json::json!({"enabled": true, "claude_model": "opus"})
+    );
 }

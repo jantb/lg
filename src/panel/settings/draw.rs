@@ -89,11 +89,7 @@ pub(super) fn field_lines(
 ) -> Vec<Line<'static>> {
     let indent = "  ".repeat(depth);
     let key = format!("{}{}: ", indent, humanize(&field.key));
-    let unused = unused(hub, field);
-    let mut value = value_span(&field.value);
-    if unused {
-        value.style = Style::default().fg(MUTED);
-    }
+    let value = value_span(&field.value);
     let room = width.saturating_sub(key.chars().count()).max(8);
     let text = value.content.to_string();
     let mut chunks = if text.chars().count() <= room {
@@ -116,7 +112,7 @@ pub(super) fn field_lines(
             } else {
                 continuation.clone()
             },
-            Style::default().fg(if unused { MUTED } else { KEY_COLOR }),
+            Style::default().fg(KEY_COLOR),
         )];
         spans.push(Span::styled(chunk, value.style));
         if i == 0 && hub.changed(&field.path) {
@@ -155,25 +151,14 @@ pub(super) fn list_lines(
     for row in rows {
         match row {
             Row::Header { label, depth } => {
-                let mut color = GROUP_COLORS[(*depth).min(GROUP_COLORS.len() - 1)];
-                let mut note = None;
-                if let Some((what, in_use)) = provider_heading(hub, label) {
-                    note = Some(if in_use {
-                        Span::styled(format!("  {what} \u{b7} in use"), Style::default().fg(OK))
-                    } else {
-                        color = MUTED;
-                        muted(format!(
-                            "  {what} \u{b7} not used while provider is {}",
-                            hub.draft["provider"].as_str().unwrap_or_default()
-                        ))
-                    });
-                }
-                let mut spans = vec![Span::styled(
-                    format!("{}{label}", "  ".repeat(*depth)),
-                    Style::default().fg(color).add_modifier(Modifier::BOLD),
-                )];
-                spans.extend(note);
-                lines.push((Line::from(spans), None));
+                let color = GROUP_COLORS[(*depth).min(GROUP_COLORS.len() - 1)];
+                lines.push((
+                    Line::from(Span::styled(
+                        format!("{}{label}", "  ".repeat(*depth)),
+                        Style::default().fg(color).add_modifier(Modifier::BOLD),
+                    )),
+                    None,
+                ));
             }
             Row::Field { index, depth } => {
                 for line in field_lines(hub, &fields[*index], *depth, width) {
@@ -459,7 +444,7 @@ pub(super) fn render_detail(hub: &Settings, area: Rect, frame: &mut Frame) {
     };
     let kind = match field.value {
         _ if names_branch(hub, field) => "a local branch; Enter opens the picker",
-        _ if names_model(hub, field) => "a model the endpoint serves; Enter opens the picker",
+        _ if names_model(hub, field) => "a Claude model; Enter opens the picker",
         Value::Bool(_) => "true or false; Enter toggles",
         Value::Number(_) => "a whole number",
         Value::String(_) => "text; Shift-Enter adds a line",
@@ -481,12 +466,6 @@ pub(super) fn render_detail(hub: &Settings, area: Rect, frame: &mut Frame) {
     match describe(hub.current_category(), field) {
         Some(text) => lines.push(Line::from(Span::raw(text))),
         None => lines.push(Line::from(muted("Enter edits the value; r removes this scope's override and falls back to the inherited one."))),
-    }
-    if unused(hub, field) {
-        lines.push(Line::from(muted(format!(
-            "Not read while provider is {}.",
-            hub.draft["provider"].as_str().unwrap_or_default()
-        ))));
     }
     if let Value::String(text) = &field.value
         && text.contains('\n')

@@ -311,23 +311,19 @@ pub(super) fn open_author_modal(state: &mut AppState) {
 }
 
 pub(crate) fn open_model_modal(state: &mut AppState) {
-    // The list may still be empty if the server was down when lg started;
-    // opening the modal is the moment a fresh answer is wanted.
-    if crate::llm::available_models().is_empty() {
-        crate::llm::prime_models_async();
-    }
+    // The CLI is asked which models it serves the first time; until it has
+    // answered, the family aliases stand in.
+    crate::llm::prime_claude_models_async();
     state.llm_model = crate::llm::current_model();
-    state.llm_model_input = state.llm_model.clone();
-    state.llm_model_choices = crate::llm::available_models();
+    state.llm_model_input = crate::llm::configured_claude_model();
+    state.llm_model_choices = crate::llm::claude_models()
+        .into_iter()
+        .map(|model| model.name)
+        .collect();
     state.llm_model_idx = state
         .llm_model_choices
         .iter()
         .position(|model| *model == state.llm_model_input)
-        .unwrap_or(0);
-    state.llm_provider = crate::llm::current_provider();
-    state.llm_provider_idx = crate::llm::LlmProvider::ALL
-        .iter()
-        .position(|provider| *provider == state.llm_provider)
         .unwrap_or(0);
     state.llm_config_path = crate::llm::config_file_display();
     state.settings_field = crate::state::SettingsField::Model;

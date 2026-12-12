@@ -472,7 +472,7 @@ pub struct DiffJob {
     pub read_again: bool,
 }
 
-/// How one pass of the local model over the conflicted files is going.
+/// How one pass of the model over the conflicted files is going.
 #[derive(Debug)]
 pub enum ConflictResolveMsg {
     Started {
@@ -483,7 +483,7 @@ pub enum ConflictResolveMsg {
     /// The file was written back with every conflict in it settled;
     /// `verdicts` says how, conflict by conflict.
     Resolved { path: String, verdicts: Vec<String> },
-    /// The file was left exactly as git wrote it, because the local model was
+    /// The file was left exactly as git wrote it, because the model was
     /// the wrong tool for it. `reason` says which way it fell short.
     Declined { path: String, reason: String },
     /// The pass is over. `declined` carries each path with the reason it was

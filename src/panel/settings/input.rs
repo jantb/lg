@@ -70,10 +70,6 @@ pub fn handle_key(state: &mut AppState, key: KeyEvent) -> Result<()> {
 }
 pub(super) fn handle(state: &mut AppState, key: KeyEvent) -> Result<()> {
     state.settings_hub.branches = local_branches(state);
-    let models = crate::llm::available_models();
-    if !models.is_empty() {
-        state.settings_hub.models = models;
-    }
     let claude_models = crate::llm::served_claude_models();
     if !claude_models.is_empty() {
         state.settings_hub.claude_models = claude_models;
@@ -260,11 +256,10 @@ pub(super) fn handle(state: &mut AppState, key: KeyEvent) -> Result<()> {
             }
             state.decorative_animations = preferences::animations_enabled();
             state.ai_assist = preferences::ai_enabled();
-            // The footer names the provider and model; a switch to claude
-            // shows at once rather than after the next restart.
-            state.llm_provider = crate::llm::current_provider();
+            // The footer names the model; a switch shows at once rather than
+            // after the next restart.
             state.llm_model = crate::llm::current_model();
-            // A new endpoint or provider deserves to be asked again.
+            // A new model deserves to be asked again.
             state.model_server_unreachable = false;
             if let Ok(author) = crate::git::author_config() {
                 state.commit_author = format!(

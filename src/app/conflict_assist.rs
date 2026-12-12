@@ -1,11 +1,12 @@
-//! Trying the local model on a conflict before handing it to claude.
+//! Asking the model to settle a conflict, hunk by hunk, before handing the file
+//! to a claude session.
 //!
 //! A merge conflict is a decision, and most of them are small ones: two
 //! branches touched neighbouring lines and both changes belong. Those are worth
-//! a round trip to the model already running on this machine. The rest — a file
-//! full of conflicts, a hunk the size of a function, two sides that decided
-//! opposite things — are not, and the value of trying locally comes entirely
-//! from knowing when to stop. So every conflict is measured before it is asked
+//! one tool-free request per hunk. The rest — a file full of conflicts, a hunk
+//! the size of a function, two sides that decided opposite things — are not,
+//! and the value of trying hunk by hunk comes entirely from knowing when to
+//! stop. So every conflict is measured before it is asked
 //! about, every answer is checked before it is written, and anything that falls
 //! short leaves the file exactly as git wrote it and goes to claude.
 
@@ -29,31 +30,18 @@ struct Limits {
     hunk_lines: usize,
 }
 
-/// What the local model is trusted with.
-const LOCAL_LIMITS: Limits = Limits {
-    hunks: 6,
-    hunk_lines: 40,
-};
-
-/// What Claude is trusted with when it is the provider: it holds a whole file
-/// of conflicts in mind, so only the truly sprawling ones are left alone.
-const CLAUDE_LIMITS: Limits = Limits {
+/// What the model is trusted with: it holds a whole file of conflicts in
+/// mind, so only the truly sprawling ones are left alone.
+const LIMITS: Limits = Limits {
     hunks: 40,
     hunk_lines: 400,
 };
-
-fn limits() -> Limits {
-    match crate::llm::current_provider() {
-        crate::llm::LlmProvider::Claude => CLAUDE_LIMITS,
-        crate::llm::LlmProvider::Mtplx => LOCAL_LIMITS,
-    }
-}
 
 /// How many merged lines either side of a conflict travel with it, so the model
 /// can see what the code around it is doing.
 const HUNK_CONTEXT_LINES: usize = 12;
 
-/// Hand every conflicted file to the local model, one at a time, in the
+/// Hand every conflicted file to the model, one at a time, in the
 /// background.
 pub(crate) fn spawn_conflict_resolve(state: &mut AppState) {
     if !state.ai_assist {
@@ -61,7 +49,7 @@ pub(crate) fn spawn_conflict_resolve(state: &mut AppState) {
         return;
     }
     if state.conflict_resolve_job.is_some() {
-        state.set_status("the local model is already working on this", false);
+        state.set_status("the model is already working on this", false);
         return;
     }
     let Some(root) = state.repo_root.clone() else {
@@ -70,7 +58,7 @@ pub(crate) fn spawn_conflict_resolve(state: &mut AppState) {
     };
     let paths = state.unresolved_conflicts();
     if paths.is_empty() {
-        state.set_status("nothing left for the local model to resolve", false);
+        state.set_status("nothing left for the model to resolve", false);
         return;
     }
 
@@ -88,7 +76,7 @@ pub(crate) fn spawn_conflict_resolve(state: &mut AppState) {
         total,
     });
     state.set_status(
-        format!("asking the local model to resolve {total} conflicted file(s)\u{2026}"),
+        format!("asking the model to resolve {total} conflicted file(s)\u{2026}"),
         false,
     );
 }
@@ -101,7 +89,7 @@ pub(crate) fn spawn_conflict_resolve(state: &mut AppState) {
 /// refused connection.
 #[derive(Debug)]
 enum Decline {
-    /// The local model is the wrong tool for this file.
+    /// The model is the wrong tool for this file.
     Refused(String),
     /// The model server is not answering, so nothing else in the queue will
     /// fare any better.
@@ -167,7 +155,7 @@ fn resolve_files(
         }
         if unavailable {
             for (_, path) in remaining {
-                let reason = "the model server stopped answering".to_string();
+                let reason = "the model stopped answering".to_string();
                 declined.push((path.clone(), reason.clone()));
                 if tx
                     .send(ConflictResolveMsg::Declined { path, reason })
@@ -191,7 +179,7 @@ fn resolve_file(root: &Path, path: &str, ask: &mut Ask<'_>) -> Result<Vec<String
     let text = std::fs::read_to_string(&full)
         .map_err(|err| Decline::Refused(format!("cannot read the file: {err}")))?;
     let sides = crate::git::conflict_sides(root, path);
-    let (resolved, verdicts) = resolve_conflicted_text(path, &text, &sides, limits(), ask)?;
+    let (resolved, verdicts) = resolve_conflicted_text(path, &text, &sides, LIMITS, ask)?;
     std::fs::write(&full, resolved)
         .map_err(|err| Decline::Refused(format!("cannot write the file back: {err}")))?;
     Ok(verdicts)
@@ -239,7 +227,7 @@ pub(crate) struct HunkQuestion<'a> {
 /// What settles one conflict. Returning `Err` gives up on the whole file.
 type Ask<'a> = dyn FnMut(&HunkQuestion<'_>) -> Result<Answer, Decline> + 'a;
 
-/// Settle every conflict in `text`, or say why the local model is the wrong
+/// Settle every conflict in `text`, or say why the model is the wrong
 /// tool for this file. Reports the merged file and, conflict by conflict, how
 /// each was settled.
 ///
@@ -261,7 +249,7 @@ fn resolve_conflicted_text(
     let count = file.hunk_count();
     if count > limits.hunks {
         return Err(Decline::Refused(format!(
-            "{count} conflicts in one file is more than the local model is trusted with"
+            "{count} conflicts in one file is more than the model is trusted with"
         )));
     }
 
@@ -276,7 +264,7 @@ fn resolve_conflicted_text(
         let widest = hunk.widest_side_lines();
         if widest > limits.hunk_lines {
             return Err(Decline::Refused(format!(
-                "conflict {} spans {widest} lines, too much of a decision for the local model",
+                "conflict {} spans {widest} lines, too much of a decision for the model",
                 index + 1
             )));
         }
@@ -322,7 +310,7 @@ fn accept_resolution(hunk: &ConflictHunk, answer: &Answer) -> Result<String, Dec
     // unfinished — only the server does.
     if answer.truncated {
         return Err(Decline::Refused(
-            "the local model ran out of budget part-way through the merge".to_string(),
+            "the model ran out of budget part-way through the merge".to_string(),
         ));
     }
     if trimmed
@@ -330,30 +318,30 @@ fn accept_resolution(hunk: &ConflictHunk, answer: &Answer) -> Result<String, Dec
         .starts_with(crate::llm::GIVE_UP_PHRASE)
     {
         return Err(Decline::Refused(
-            "the local model said it could not resolve this conflict".to_string(),
+            "the model said it could not resolve this conflict".to_string(),
         ));
     }
     if holds_conflict_marker(text) {
         return Err(Decline::Refused(
-            "the local model left conflict markers in its answer".to_string(),
+            "the model left conflict markers in its answer".to_string(),
         ));
     }
     if trimmed.is_empty() && !(hunk.ours.trim().is_empty() || hunk.theirs.trim().is_empty()) {
         return Err(Decline::Refused(
-            "the local model dropped both sides of the conflict".to_string(),
+            "the model dropped both sides of the conflict".to_string(),
         ));
     }
     let budget = hunk.resolution_budget_lines();
     let written = text.lines().count();
     if written > budget {
         return Err(Decline::Refused(format!(
-            "the local model wrote {written} lines where both sides together are {budget}"
+            "the model wrote {written} lines where both sides together are {budget}"
         )));
     }
     Ok(hunk.restore_indent(text))
 }
 
-/// Put one conflict to the local model and wait for the whole answer.
+/// Put one conflict to the model and wait for the whole answer.
 ///
 /// The stream is consumed here rather than shown, because a half-written merge
 /// is not something to put on screen: the file changes only once the answer is
@@ -367,7 +355,7 @@ fn ask_local_model(question: &HunkQuestion<'_>) -> Result<Answer, Decline> {
         &question.after,
     );
     log_attempt(&format!(
-        "file {}: asking the local model\n--- prompt ---\n{prompt}--- end prompt ---",
+        "file {}: asking the model\n--- prompt ---\n{prompt}--- end prompt ---",
         question.path
     ));
     let (tx, rx) = std::sync::mpsc::channel();
@@ -404,13 +392,11 @@ fn ask_local_model(question: &HunkQuestion<'_>) -> Result<Answer, Decline> {
         }
         (_, Some(message)) => Err(Decline::Refused(message)),
         (Some(text), None) => Ok(Answer { text, truncated }),
-        (None, None) => Err(Decline::Refused(
-            "the local model answered nothing".to_string(),
-        )),
+        (None, None) => Err(Decline::Refused("the model answered nothing".to_string())),
     }
 }
 
-/// Write one line of what the local model was asked and what it said to the
+/// Write one line of what the model was asked and what it said to the
 /// conflict log, so a merge that went wrong can be read back afterwards.
 ///
 /// The status line shows a decline for a moment and the panel shows the reason,
@@ -495,7 +481,7 @@ mod tests {
             "src/main.rs",
             CONFLICT,
             &no_sides(),
-            LOCAL_LIMITS,
+            LIMITS,
             &mut answering("    a();\n    b();\n"),
         )
         .expect("a small conflict the model answered");
@@ -508,22 +494,16 @@ mod tests {
     #[test]
     fn the_conflict_and_the_code_around_it_reach_the_model() {
         let mut seen = None;
-        let _ = resolve_conflicted_text(
-            "src/main.rs",
-            CONFLICT,
-            &no_sides(),
-            LOCAL_LIMITS,
-            &mut |q| {
-                seen = Some((
-                    q.path.to_string(),
-                    q.hunk.ours.clone(),
-                    q.hunk.theirs.clone(),
-                    q.before.clone(),
-                    q.after.clone(),
-                ));
-                finished("    a();\n")
-            },
-        );
+        let _ = resolve_conflicted_text("src/main.rs", CONFLICT, &no_sides(), LIMITS, &mut |q| {
+            seen = Some((
+                q.path.to_string(),
+                q.hunk.ours.clone(),
+                q.hunk.theirs.clone(),
+                q.before.clone(),
+                q.after.clone(),
+            ));
+            finished("    a();\n")
+        });
 
         let (path, ours, theirs, before, after) = seen.expect("the model was asked");
         assert_eq!(path, "src/main.rs");
@@ -533,7 +513,7 @@ mod tests {
         assert_eq!(after, "}\n");
     }
 
-    /// What the local model actually did with alv-no's image tag: it chose a
+    /// What the model actually did with alv-no's image tag: it chose a
     /// side and returned the line flush left. The file has to come back with
     /// the tag where git had it.
     #[test]
@@ -543,7 +523,7 @@ mod tests {
             ".halvnais/app.yaml",
             text,
             &no_sides(),
-            LOCAL_LIMITS,
+            LIMITS,
             &mut answering("tag: \"sha-1685629\"\n"),
         )
         .expect("a picked side is a resolution");
@@ -559,7 +539,7 @@ mod tests {
         let text = "<<<<<<< HEAD\nsame\n=======\nsame\n>>>>>>> them\n";
         let mut asked = false;
         let (resolved, _) =
-            resolve_conflicted_text("doc.md", text, &no_sides(), LOCAL_LIMITS, &mut |_| {
+            resolve_conflicted_text("doc.md", text, &no_sides(), LIMITS, &mut |_| {
                 asked = true;
                 finished("")
             })
@@ -571,10 +551,10 @@ mod tests {
 
     #[test]
     fn a_file_full_of_conflicts_goes_straight_on_without_being_asked_about() {
-        let text = "<<<<<<< HEAD\na\n=======\nb\n>>>>>>> them\n".repeat(LOCAL_LIMITS.hunks + 1);
+        let text = "<<<<<<< HEAD\na\n=======\nb\n>>>>>>> them\n".repeat(LIMITS.hunks + 1);
         let mut asked = false;
         let outcome =
-            resolve_conflicted_text("src/main.rs", &text, &no_sides(), LOCAL_LIMITS, &mut |_| {
+            resolve_conflicted_text("src/main.rs", &text, &no_sides(), LIMITS, &mut |_| {
                 asked = true;
                 finished("a\n")
             });
@@ -585,11 +565,11 @@ mod tests {
 
     #[test]
     fn a_conflict_too_large_to_be_a_merge_is_declined_before_it_is_asked_about() {
-        let side = "line\n".repeat(LOCAL_LIMITS.hunk_lines + 1);
+        let side = "line\n".repeat(LIMITS.hunk_lines + 1);
         let text = format!("<<<<<<< HEAD\n{side}=======\nother\n>>>>>>> them\n");
         let mut asked = false;
         let outcome =
-            resolve_conflicted_text("src/main.rs", &text, &no_sides(), LOCAL_LIMITS, &mut |_| {
+            resolve_conflicted_text("src/main.rs", &text, &no_sides(), LIMITS, &mut |_| {
                 asked = true;
                 finished("line\n")
             });
@@ -604,7 +584,7 @@ mod tests {
             "src/main.rs",
             CONFLICT,
             &no_sides(),
-            LOCAL_LIMITS,
+            LIMITS,
             &mut answering(crate::llm::GIVE_UP_PHRASE),
         );
 
@@ -617,7 +597,7 @@ mod tests {
             "src/main.rs",
             CONFLICT,
             &no_sides(),
-            LOCAL_LIMITS,
+            LIMITS,
             &mut answering("<<<<<<< HEAD\n    a();\n"),
         );
 
@@ -630,7 +610,7 @@ mod tests {
             "src/main.rs",
             CONFLICT,
             &no_sides(),
-            LOCAL_LIMITS,
+            LIMITS,
             &mut answering(&"filler\n".repeat(64)),
         );
 
@@ -643,7 +623,7 @@ mod tests {
             "src/main.rs",
             CONFLICT,
             &no_sides(),
-            LOCAL_LIMITS,
+            LIMITS,
             &mut answering(""),
         );
 
@@ -660,7 +640,7 @@ mod tests {
             "src/main.rs",
             CONFLICT,
             &no_sides(),
-            LOCAL_LIMITS,
+            LIMITS,
             &mut answering_truncated("    a();\n    b("),
         );
 
@@ -678,7 +658,7 @@ mod tests {
             "src/main.rs",
             CONFLICT,
             &no_sides(),
-            LOCAL_LIMITS,
+            LIMITS,
             &mut answering("    a();\n"),
         )
         .expect("a finished answer is a resolution");
@@ -760,36 +740,26 @@ mod tests {
     #[test]
     fn a_deletion_is_accepted_when_one_side_deleted() {
         let text = "keep\n<<<<<<< HEAD\ngone\n=======\n>>>>>>> them\nkeep\n";
-        let (resolved, _) = resolve_conflicted_text(
-            "src/main.rs",
-            text,
-            &no_sides(),
-            LOCAL_LIMITS,
-            &mut answering(""),
-        )
-        .expect("deleting what one side deleted");
+        let (resolved, _) =
+            resolve_conflicted_text("src/main.rs", text, &no_sides(), LIMITS, &mut answering(""))
+                .expect("deleting what one side deleted");
 
         assert_eq!(resolved, "keep\nkeep\n");
     }
 
     #[test]
     fn a_model_that_errors_leaves_the_file_alone() {
-        let outcome = resolve_conflicted_text(
-            "src/main.rs",
-            CONFLICT,
-            &no_sides(),
-            LOCAL_LIMITS,
-            &mut |_| {
+        let outcome =
+            resolve_conflicted_text("src/main.rs", CONFLICT, &no_sides(), LIMITS, &mut |_| {
                 Err(Decline::Unavailable(
-                    "mtplx request: connection refused".to_string(),
+                    "claude unreachable: connection refused".to_string(),
                 ))
-            },
-        );
+            });
 
         let decline = outcome.expect_err("a file nothing answered for");
         assert_eq!(
             decline.reason(),
-            "mtplx request: connection refused",
+            "claude unreachable: connection refused",
             "the reason has to survive so the panel can say why claude was called"
         );
         assert!(
@@ -803,7 +773,7 @@ mod tests {
         let text = "<<<<<<< HEAD\na\n=======\nb\n>>>>>>> them\nmid\n<<<<<<< HEAD\nc\n=======\nd\n>>>>>>> them\n";
         let mut answers = ["a\n".to_string(), crate::llm::GIVE_UP_PHRASE.to_string()].into_iter();
         let outcome =
-            resolve_conflicted_text("src/main.rs", text, &no_sides(), LOCAL_LIMITS, &mut |_| {
+            resolve_conflicted_text("src/main.rs", text, &no_sides(), LIMITS, &mut |_| {
                 finished(&answers.next().unwrap())
             });
 

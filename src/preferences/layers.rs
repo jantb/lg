@@ -207,13 +207,6 @@ pub(super) fn load_uncached(checkout: Option<&Checkout>) -> Loaded {
         "built-in defaults",
         serde_json::to_value(Preferences::default()),
     );
-    if let Some(model) = crate::llm::legacy_model() {
-        config["models"]["model"] = model.into();
-        sources.insert(
-            "models".into(),
-            "Legacy model configuration (preserved)".into(),
-        );
-    }
     // Existing files are an explicit compatibility layer; leave originals in place.
     let legacy = checkout
         .map(|c| crate::settings::load_legacy(&c.root))
@@ -280,18 +273,14 @@ pub(super) fn load_uncached(checkout: Option<&Checkout>) -> Loaded {
             "LG_LLM_ENABLED environment override".into(),
         );
     }
-    if let Ok(v) = std::env::var("LG_LLM_MODEL") {
-        config["models"]["model"] = v.into();
+    if let Ok(v) = std::env::var("LG_LLM_MODEL")
+        && !v.trim().is_empty()
+    {
+        config["models"]["claude_model"] = v.trim().into();
         sources.insert(
-            "models.model".into(),
+            "models.claude_model".into(),
             "LG_LLM_MODEL environment override".into(),
         );
-    }
-    if let Ok(v) =
-        std::env::var("LG_MTPLX_CHAT_ENDPOINT").or_else(|_| std::env::var("LG_MTPLX_URL"))
-    {
-        config["models"]["endpoint"] = v.into();
-        sources.insert("models.endpoint".into(), "Environment override".into());
     }
     let config = serde_json::from_value(config).unwrap_or_else(|e| {
         errors.push(format!("effective configuration: {e}"));

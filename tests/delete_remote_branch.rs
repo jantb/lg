@@ -57,7 +57,6 @@ fn deletes_the_branch_on_its_own_remote_and_never_a_protected_one() {
         std::env::set_var("HOME", &home);
         std::env::set_var("LG_PREFERENCES_DIR", home.join("config"));
         std::env::set_var("LG_SETTINGS_DIR", home.join("legacy"));
-        std::env::set_var("LG_CONFIG_FILE", home.join("model"));
     }
     lg::git::set_active_repo(&repo);
 

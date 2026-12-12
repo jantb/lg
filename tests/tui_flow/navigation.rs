@@ -266,7 +266,7 @@ fn the_claude_fallback_is_told_which_conflicts_are_still_open() {
     );
     assert!(
         !conflicted.contains("src/easy.rs"),
-        "a file the local model settled is not still conflicted: {prompt}"
+        "a file the model settled is not still conflicted: {prompt}"
     );
     assert!(
         prompt.contains("src/easy.rs"),

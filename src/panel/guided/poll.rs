@@ -10,8 +10,8 @@ use super::context::{file_context, final_contexts, plan_contexts, step_context};
 use super::load::{apply_loaded, reload};
 use super::take_in::{FILE_NIT_BUDGET, TakeIn, take_in_first};
 use super::{
-    Ask, CONCURRENT_CHECKS, CONCURRENT_CLAUDE, CONCURRENT_LOCAL, Check, Commentary, Guided, Mode,
-    OVERVIEW, OVERVIEW_KEY, findings, work,
+    Ask, CONCURRENT_CHECKS, CONCURRENT_REQUESTS, Check, Commentary, Guided, Mode, OVERVIEW,
+    OVERVIEW_KEY, findings, work,
 };
 
 /// Take in whatever the background work produced since the last frame, and
@@ -320,15 +320,6 @@ pub(super) fn drain_checks(guided: &mut Guided, notices: &mut Vec<(String, bool)
     keys
 }
 
-/// How many requests may run at once. The local server answers one request
-/// per session at a time; Claude takes several.
-fn concurrency() -> usize {
-    match crate::llm::current_provider() {
-        crate::llm::LlmProvider::Claude => CONCURRENT_CLAUDE,
-        crate::llm::LlmProvider::Mtplx => CONCURRENT_LOCAL,
-    }
-}
-
 /// Most wanted first: the plan, which orders the walk, then the step on
 /// screen, then every other file in the walk's order, and once they are all
 /// read and settled the final review, which sees what they raised.
@@ -353,7 +344,7 @@ pub(super) fn start_wanted_commentary(guided: &mut Guided) {
     if guided.loading.is_some() || (guided.steps.is_empty() && guided.overview.is_empty()) {
         return;
     }
-    let limit = concurrency();
+    let limit = CONCURRENT_REQUESTS;
     let running = guided.asks.len();
     if running >= limit {
         return;
@@ -387,7 +378,7 @@ pub(super) fn start_wanted_commentary(guided: &mut Guided) {
             let contexts = plan_contexts(guided);
             let bytes = contexts.iter().map(String::len).sum();
             (
-                work::ask_overview(contexts, concurrency()),
+                work::ask_overview(contexts, CONCURRENT_REQUESTS),
                 bytes,
                 TakeIn::AsWritten,
             )
@@ -396,8 +387,8 @@ pub(super) fn start_wanted_commentary(guided: &mut Guided) {
             let contexts = final_contexts(guided);
             let bytes = contexts.iter().map(String::len).sum();
             let rx = match take_in {
-                TakeIn::WholeDelta(_) => work::ask_final_recheck(contexts, concurrency()),
-                _ => work::ask_final(contexts, concurrency()),
+                TakeIn::WholeDelta(_) => work::ask_final_recheck(contexts, CONCURRENT_REQUESTS),
+                _ => work::ask_final(contexts, CONCURRENT_REQUESTS),
             };
             (rx, bytes, take_in)
         } else {

@@ -92,6 +92,8 @@ fn github_footer_title(state: &AppState) -> &'static str {
         (GitHubMode::Merge(_), _) => "GitHub merge",
         (GitHubMode::Create(_), _) => "GitHub new pull request",
         (GitHubMode::ConfirmClose { .. }, _) => "GitHub close",
+        (GitHubMode::Answer { .. }, _) => "GitHub issue answer",
+        (GitHubMode::ConfirmCloseIssue { .. }, _) => "GitHub issue close",
         (GitHubMode::Threads(_), _) if crate::panel::github::threads_chat_has_keyboard(state) => {
             "GitHub conversations: chat"
         }
@@ -100,6 +102,7 @@ fn github_footer_title(state: &AppState) -> &'static str {
         (GitHubMode::Browse, Tab::Repositories) => "GitHub repositories",
         (GitHubMode::Browse, Tab::Inbox) => "GitHub inbox",
         (GitHubMode::Browse, Tab::PullRequests) => "GitHub",
+        (GitHubMode::Browse, Tab::Issues) => "GitHub issues",
     }
 }
 
@@ -362,7 +365,7 @@ fn modal_spans(
 ///
 /// A spinner says work is happening; it does not say whether the server is
 /// still reading a long prompt or already writing the answer. Those are minutes
-/// apart on a local model, and telling them apart is the difference between
+/// apart on a model, and telling them apart is the difference between
 /// waiting and wondering whether anything is wrong.
 fn llm_phase_suffix(state: &AppState) -> Option<String> {
     if !state.activity_is_llm() {
@@ -442,8 +445,7 @@ fn idle_text(state: &AppState, stats: Option<&crate::llm::GenStats>) -> String {
         .map(|rates| format!("{rates} \u{2022} "))
         .unwrap_or_default();
     format!(
-        "llm {}/{} \u{2022} {throughput}{}",
-        state.llm_provider.label(),
+        "llm {} \u{2022} {throughput}{}",
         compact_model(&model),
         state.branch.as_deref().unwrap_or("no branch")
     )
@@ -738,8 +740,8 @@ mod tests {
         );
     }
 
-    /// Prefill and decode are minutes apart on a local model, and a spinner
-    /// alone cannot say which of them the wait is.
+    /// Prefill and decode can be far apart, and a spinner alone cannot say
+    /// which of them the wait is.
     #[test]
     fn the_two_phases_read_differently() {
         assert_eq!(

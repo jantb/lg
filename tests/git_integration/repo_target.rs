@@ -3,7 +3,7 @@
 use super::common::*;
 
 #[test]
-fn project_open_command_opens_rust_repo_root() {
+fn project_open_command_opens_repo_root_in_olive() {
     let dir = init_repo();
     fs::write(
         dir.path().join("Cargo.toml"),
@@ -14,7 +14,7 @@ fn project_open_command_opens_rust_repo_root() {
 
     let command = lg::git::project_open_command().unwrap();
 
-    assert_eq!(command.program, "rustrover");
+    assert_eq!(command.program, "olive");
     assert_eq!(command.args.len(), 1);
     assert_eq!(
         fs::canonicalize(&command.args[0]).unwrap(),

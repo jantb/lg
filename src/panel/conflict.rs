@@ -165,7 +165,7 @@ pub fn render(state: &AppState, area: Rect, frame: &mut Frame) {
         preview => {
             let detail = match preview {
                 Some((Err(error), _)) => format!("{error}\n\nPress o to open externally, Ctrl-r to reload, or v to validate resolved/staged/merged state."),
-                _ => "Select a conflicted file. Press o to open externally, l for the local model, or v to validate resolved/staged/merged state.".into(),
+                _ => "Select a conflicted file. Press o to open externally, l for the model, or v to validate resolved/staged/merged state.".into(),
             };
             frame.render_widget(
                 Paragraph::new(detail).wrap(Wrap { trim: false }),
@@ -203,7 +203,7 @@ pub fn render(state: &AppState, area: Rect, frame: &mut Frame) {
                 "b ancestor   PgUp/PgDn scroll   ←/→ pan   u undo   Ctrl-s save   Ctrl-r reload/discard",
             ),
             Line::from(
-                "o open   v validate resolved/staged/merged state   l local model   c agent   a abort   Esc close",
+                "o open   v validate resolved/staged/merged state   l model   c agent   a abort   Esc close",
             ),
         ]
     };
@@ -217,7 +217,7 @@ pub fn render(state: &AppState, area: Rect, frame: &mut Frame) {
 /// the reminder that committing by hand is fine when it has not run.
 fn local_pass_line(state: &AppState) -> Line<'static> {
     if let Some(job) = state.conflict_resolve_job.as_ref() {
-        let progress = format!("local model: {}/{} file(s)", job.completed, job.total);
+        let progress = format!("model: {}/{} file(s)", job.completed, job.total);
         let detail = job
             .active_path
             .as_deref()
@@ -285,7 +285,7 @@ pub fn handle_key(state: &mut AppState, key: KeyEvent) -> Result<()> {
         )
     {
         state.set_status(
-            "the local model is still working \u{2014} wait, or press Esc to stop it",
+            "the model is still working \u{2014} wait, or press Esc to stop it",
             false,
         );
         return Ok(());

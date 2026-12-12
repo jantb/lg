@@ -16,6 +16,7 @@ use super::{Compose, Mode, Tab};
 use areas::{columns, thread_columns, too_small};
 use forms::{draw_create, draw_merge};
 use header::draw_tabs;
+use issues::{draw_answer, draw_issue_detail, draw_issue_list, issue_hints};
 use pull_requests::{draw_pr_detail, draw_pr_list, pr_hints};
 use repositories::{draw_repo_detail, draw_repo_list};
 
@@ -23,6 +24,7 @@ mod areas;
 mod forms;
 mod header;
 mod inbox;
+mod issues;
 mod pull_requests;
 mod repositories;
 mod threads;
@@ -77,6 +79,15 @@ pub fn render(state: &AppState, area: Rect, frame: &mut Frame, focused: bool) {
             match &state.github.mode {
                 Mode::Merge(form) => draw_merge(state, form, panes[1], frame),
                 _ => draw_pr_detail(state, panes[1], frame),
+            }
+        }
+        (_, Tab::Issues) => {
+            let (panes, gaps) = ui::modal_columns(frame, rows[1], columns(Tab::Issues));
+            dividers.extend(gaps);
+            draw_issue_list(state, panes[0], frame);
+            match &state.github.mode {
+                Mode::Answer { number, text } => draw_answer(state, *number, text, panes[1], frame),
+                _ => draw_issue_detail(state, panes[1], frame),
             }
         }
         (_, Tab::Repositories) => {
@@ -160,11 +171,29 @@ fn draw_bottom(state: &AppState, area: Rect, frame: &mut Frame) {
             spans.extend(hints("GitHub close").spans);
             Line::from(spans)
         }
+        (Mode::ConfirmCloseIssue { number }, _) => {
+            let title = state
+                .github
+                .issues
+                .list
+                .iter()
+                .find(|issue| issue.number == *number)
+                .map(|issue| issue.title.as_str())
+                .unwrap_or_default();
+            let mut spans = vec![Span::styled(
+                format!("Close issue #{number} \u{201c}{title}\u{201d}?  "),
+                Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
+            )];
+            spans.extend(hints("GitHub issue close").spans);
+            Line::from(spans)
+        }
+        (Mode::Answer { .. }, _) => hints("GitHub issue answer"),
         (Mode::Merge(_), _) => hints("GitHub merge"),
         (Mode::Create(_), _) => hints("GitHub new pull request"),
         (Mode::Threads(view), _) => threads::bottom_line(view, area, frame),
         (Mode::Browse, Tab::Inbox) => hints("GitHub inbox"),
         (Mode::Browse, Tab::PullRequests) => ui::key_hints(&pr_hints(state)),
+        (Mode::Browse, Tab::Issues) => ui::key_hints(&issue_hints(state)),
         (Mode::Browse, Tab::Repositories) => hints("GitHub repositories"),
     };
     frame.render_widget(Paragraph::new(line), area);

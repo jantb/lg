@@ -278,12 +278,6 @@ impl App {
 
         let (file_watcher, file_events, watch_roots) = watch_repo(&start_dir)?;
 
-        // Off the startup path on purpose: asking the model server what it
-        // serves is a round trip, and nothing here waits on the answer.
-        if crate::preferences::ai_enabled() {
-            crate::llm::prime_models_async();
-        }
-
         let prev_hook = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
             let mut stdout = std::io::stdout();
@@ -428,11 +422,6 @@ impl App {
             if let Some(action) = self.state.pending_action.take() {
                 self.dispatch_pending(action);
                 clock.input();
-            }
-
-            if crate::llm::models_arrived() {
-                self.state.llm_model = crate::llm::current_model();
-                clock.changed();
             }
 
             // Expire stale status messages.

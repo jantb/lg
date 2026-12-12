@@ -58,8 +58,7 @@ pub const WHOLE_CHANGE: &str = "the whole change";
 /// Source lines either side of a hunk that travel with it to the model.
 const SOURCE_CONTEXT_LINES: usize = 25;
 /// How many requests for commentary may run at once.
-const CONCURRENT_LOCAL: usize = 1;
-const CONCURRENT_CLAUDE: usize = 3;
+const CONCURRENT_REQUESTS: usize = 3;
 /// How much of the diff the plan and the final review are shown; a file past
 /// it is named but left out, so one huge file cannot crowd out the rest.
 const WHOLE_DIFF_BYTES: usize = 120_000;

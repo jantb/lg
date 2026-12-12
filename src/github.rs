@@ -10,12 +10,18 @@ mod actions;
 mod cloning;
 mod gh;
 mod inbox;
+mod issues;
 mod parse;
 mod query;
 mod review;
 mod threads;
 
 pub use inbox::{Inbox, InboxItem, Reason, Section, Subject, mark_all_done, mark_done, read_inbox};
+
+pub use issues::{
+    Issue, IssueComment, IssueFilter, close_issue, issue_comment, issues, parse_issues,
+    reopen_issue,
+};
 
 pub use actions::{
     NewPullRequest, checkout, checkout_in_worktree, close, create, fill_from_commits, merge,

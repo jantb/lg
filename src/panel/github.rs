@@ -1,6 +1,7 @@
 //! GitHub from inside lg: what is waiting on the user across the workspace,
 //! the pull requests of the checkout on screen — check one out, review it,
-//! merge it, open a new one — and the repositories of the user or one of their
+//! merge it, open a new one — the issues of that checkout's repository, to
+//! read and answer, and the repositories of the user or one of their
 //! organizations, to clone one.
 //!
 //! Everything goes through `gh` (see [`crate::github`]). Lists are read on a
@@ -22,6 +23,7 @@ mod browse;
 mod draw;
 mod forms;
 pub mod inbox;
+pub mod issues;
 mod load;
 mod lookup;
 mod mouse;
@@ -46,13 +48,20 @@ pub use mouse::handle_mouse;
 pub enum Tab {
     /// What is waiting on the user, in every repository of the workspace.
     Inbox,
+    /// The issues of the checkout's repository.
+    Issues,
     #[default]
     PullRequests,
     Repositories,
 }
 
 impl Tab {
-    const ALL: [Self; 3] = [Self::Inbox, Self::PullRequests, Self::Repositories];
+    const ALL: [Self; 4] = [
+        Self::Inbox,
+        Self::Issues,
+        Self::PullRequests,
+        Self::Repositories,
+    ];
 
     fn next(self, forward: bool) -> Self {
         let idx = Self::ALL.iter().position(|tab| *tab == self).unwrap_or(0);
@@ -85,6 +94,10 @@ pub enum Mode {
     Create(CreateForm),
     /// Going through the selected pull request's conversations.
     Threads(threads::ThreadsView),
+    /// Writing an answer to an issue, beside the issue itself.
+    Answer { number: u64, text: TextInput },
+    /// Asking before an issue is closed.
+    ConfirmCloseIssue { number: u64 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -199,6 +212,8 @@ pub struct GitHub {
     /// when they are left so it is there on coming back.
     pub threads_chat: Option<threads::chat::ThreadsChat>,
 
+    pub issues: issues::Issues,
+
     pub repos: Vec<Repository>,
     pub repo_idx: usize,
     pub repos_error: Option<String>,
@@ -221,7 +236,10 @@ pub struct GitHub {
 
 impl GitHub {
     pub fn loading(&self) -> bool {
-        self.prs_loading.is_some() || self.repos_loading.is_some() || self.owners_loading.is_some()
+        self.prs_loading.is_some()
+            || self.issues.loading.is_some()
+            || self.repos_loading.is_some()
+            || self.owners_loading.is_some()
     }
 
     /// Everyone whose repositories can be listed, in the order ←/→ steps

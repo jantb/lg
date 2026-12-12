@@ -1,8 +1,8 @@
-//! Answering through the `claude` CLI instead of a local chat endpoint.
+//! Answering through the `claude` CLI.
 //!
 //! Each request is one `claude -p` run with every tool, MCP server and settings
 //! file turned off and lg's own system prompt in place of Claude Code's: what
-//! comes back is text, exactly as the local model would have written it. The
+//! comes back is plain text, the answer the task asked for. The
 //! prompt goes in on stdin, because a branch-wide review is larger than an
 //! argument list is allowed to be.
 
@@ -193,9 +193,8 @@ fn models_from_initialize(event: &serde_json::Value) -> Option<Vec<ClaudeModel>>
     Some(found)
 }
 
-/// Run one request through `claude -p` and report it on `tx` the way
-/// [`super::stream::stream_messages`] reports a local one: thinking and output
-/// chunks as they arrive, then exactly one [`GenMsg::Done`] or
+/// Run one request through `claude -p` and report it on `tx`: thinking and
+/// output chunks as they arrive, then exactly one [`GenMsg::Done`] or
 /// [`GenMsg::Error`].
 pub fn stream_claude(
     messages: Vec<ChatMessage>,
@@ -282,7 +281,22 @@ fn report_early_exit(
     let _ = tx.send(GenMsg::Error(message));
 }
 
+/// Whether model requests are kept from running the CLI: in every unit test,
+/// and wherever `LG_LLM_OFFLINE` is set, as `just test` does. A test that
+/// reaches for a model without meaning to then fails at once, as against a
+/// model that is not there, rather than running claude on the login of
+/// whoever runs the tests.
+fn offline() -> bool {
+    cfg!(test) || std::env::var_os("LG_LLM_OFFLINE").is_some_and(|value| !value.is_empty())
+}
+
 fn spawn(system: &str, task: ChatTask, stderr: Option<&std::fs::File>) -> std::io::Result<Child> {
+    if offline() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "model requests are off (LG_LLM_OFFLINE)",
+        ));
+    }
     let agent = crate::agents::claude_profile();
     let program = crate::agents::resolve(&agent.executable).ok_or_else(|| {
         std::io::Error::new(
@@ -843,15 +857,7 @@ mod tests {
 
     #[test]
     fn a_run_has_no_tools_and_reads_no_settings() {
-        let args = claude_args(
-            "sys",
-            ChatTask {
-                session: "lg-test",
-                num_predict: 0,
-                thinking: false,
-            },
-            "opus",
-        );
+        let args = claude_args("sys", ChatTask { thinking: false }, "opus");
         let after = |flag: &str| {
             args.iter()
                 .position(|arg| arg == flag)

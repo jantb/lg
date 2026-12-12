@@ -140,21 +140,9 @@ pub(super) fn draw_create(form: &CreateForm, area: Rect, frame: &mut Frame) {
     ];
     let body_top = lines.len() as u16;
     let body_width = inner.width.saturating_sub(2).max(1) as usize;
-    let body_rows = wrap_body(&form.body, body_width);
-    let room = (inner.height.saturating_sub(body_top) as usize).max(1);
-    // Where the cursor is among the wrapped rows: the rows every line above
-    // it takes, then the row of its own line it falls on.
-    let (line, column) = form.body.line_and_column();
-    let cursor_row = form
-        .body
-        .split('\n')
-        .take(line)
-        .map(|text| text.chars().count().div_ceil(body_width).max(1))
-        .sum::<usize>()
-        + column / body_width;
-    // Keep the cursor's row in sight: that is where the typing happens.
-    let skip = cursor_row.saturating_sub(room - 1);
-    for row in body_rows.iter().skip(skip) {
+    let room = inner.height.saturating_sub(body_top) as usize;
+    let (body_rows, body_cursor) = body_window(&form.body, body_width, room);
+    for row in &body_rows {
         lines.push(Line::from(Span::styled(
             format!("  {row}"),
             value(CreateField::Body),
@@ -165,10 +153,7 @@ pub(super) fn draw_create(form: &CreateForm, area: Rect, frame: &mut Frame) {
     let cursor = match form.field {
         CreateField::Title => Some((8 + title.1, 1)),
         CreateField::Base => Some((8 + base.1, 2)),
-        CreateField::Body => Some((
-            2 + column % body_width,
-            body_top as usize + cursor_row - skip,
-        )),
+        CreateField::Body => Some((2 + body_cursor.0, body_top as usize + body_cursor.1)),
         CreateField::Draft => None,
     };
     if let Some((x, y)) = cursor
@@ -176,6 +161,30 @@ pub(super) fn draw_create(form: &CreateForm, area: Rect, frame: &mut Frame) {
     {
         frame.set_cursor_position(Position::new(inner.x + x as u16, inner.y + y as u16));
     }
+}
+
+/// The rows of a body being written that are on show in `room` rows of
+/// `width` columns, and the column and row the cursor is drawn at among them.
+/// The rows above are scrolled away as far as it takes to keep the cursor's
+/// row in sight: that is where the typing happens.
+pub(super) fn body_window(
+    body: &TextInput,
+    width: usize,
+    room: usize,
+) -> (Vec<String>, (usize, usize)) {
+    let (width, room) = (width.max(1), room.max(1));
+    // Where the cursor is among the wrapped rows: the rows every line above
+    // it takes, then the row of its own line it falls on.
+    let (line, column) = body.line_and_column();
+    let cursor_row = body
+        .split('\n')
+        .take(line)
+        .map(|text| text.chars().count().div_ceil(width).max(1))
+        .sum::<usize>()
+        + column / width;
+    let skip = cursor_row.saturating_sub(room - 1);
+    let rows = wrap_body(body, width).into_iter().skip(skip).collect();
+    (rows, (column % width, cursor_row - skip))
 }
 
 /// The body cut to rows of `width`, breaking only where it has to: the text

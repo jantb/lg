@@ -6,22 +6,31 @@ use crate::state::AppState;
 use super::forms::start_create;
 use super::lookup::{is_mine, visible_repos};
 use super::work::take_answer;
-use super::{GitHub, Mode, Tab, inbox, threads, work};
+use super::{GitHub, Mode, Tab, inbox, issues, threads, work};
 
 pub fn open(state: &mut AppState) {
     let dir = crate::git::active_repo();
     // Put in the background to look at a diff, it comes back where it was
-    // left: the same tab, the same pull request, its conversations still open.
+    // left: the same tab, the same pull request, its conversations still
+    // open, the answer to an issue still half written.
     if state.github.prs_dir == dir
         && state.github.repo.is_some()
-        && matches!(state.github.mode, Mode::Browse | Mode::Threads(_))
+        && matches!(
+            state.github.mode,
+            Mode::Browse | Mode::Threads(_) | Mode::Answer { .. }
+        )
     {
         state.show_github();
-        if state.github.mode == Mode::Browse && state.github.tab == Tab::PullRequests {
-            load_pull_requests(state);
+        if state.github.mode == Mode::Browse {
+            match state.github.tab {
+                Tab::PullRequests => load_pull_requests(state),
+                Tab::Issues => issues::load(state),
+                Tab::Inbox | Tab::Repositories => {}
+            }
         }
         return;
     }
+    issues::forget_other_checkout(state, dir.as_deref());
     if state.github.prs_dir != dir {
         state.github.prs.clear();
         state.github.repo = None;
@@ -41,6 +50,7 @@ pub fn open(state: &mut AppState) {
     match state.github.tab {
         Tab::Inbox => {}
         Tab::PullRequests => load_pull_requests(state),
+        Tab::Issues => issues::load(state),
         Tab::Repositories => load_repositories(state),
     }
 }
@@ -140,7 +150,12 @@ pub(super) fn show_owner(state: &mut AppState, idx: usize) {
 /// A review given, say, is a review request answered.
 pub fn after_action(state: &mut AppState) {
     if state.github_view() {
-        load_pull_requests(state);
+        // Only the list on screen: the other is read when its tab is shown.
+        if state.github.tab == Tab::Issues {
+            issues::load(state);
+        } else {
+            load_pull_requests(state);
+        }
     }
     inbox::reload(state);
 }
@@ -149,6 +164,7 @@ pub fn after_action(state: &mut AppState) {
 pub fn poll(state: &mut AppState) {
     inbox::poll(state);
     threads::poll(state);
+    issues::poll(state);
     let gh = &mut state.github;
     let mut create = false;
     if let Some(result) = take_answer(&mut gh.prs_loading) {

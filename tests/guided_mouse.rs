@@ -73,7 +73,6 @@ fn the_wheel_and_clicks_move_through_a_guided_review() {
     unsafe {
         std::env::set_var("LG_PREFERENCES_DIR", home.join("config"));
         std::env::set_var("LG_SETTINGS_DIR", home.join("legacy"));
-        std::env::set_var("LG_CONFIG_FILE", home.join("model"));
     }
     lg::git::set_active_repo(&repo);
 

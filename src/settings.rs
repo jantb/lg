@@ -358,7 +358,7 @@ fn checkout_settings_dir(root: &str) -> Result<PathBuf> {
     Ok(settings_base_dir()?.join(checkout_slug(root)))
 }
 
-/// Where the local model's conflict attempts are written down: every prompt,
+/// Where the model's conflict attempts are written down: every prompt,
 /// every answer, and what was made of it. Sits beside the per-repo settings
 /// so it is found where the rest of lg's state is.
 pub fn conflict_resolve_log_path() -> Result<PathBuf> {

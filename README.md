@@ -8,7 +8,7 @@ agents safely.
 ## Features
 
 - **Staging and committing.** Browse the working tree, stage and unstage files
-  or hunks, and commit with a message suggested by a local model. Message
+  or hunks, and commit with a message suggested by Claude. Message
   language, subject length and prompt are configurable.
 - **Hunks.** A file's diff shows what is staged above what is not. In the diff
   pane `]`/`[` move between hunks (the current one is highlighted and named in
@@ -124,19 +124,17 @@ error, scrollable and copyable with `y`.
 
 ## LLM setup
 
-Commit messages and reviews are requested from an OpenAI-compatible chat
-endpoint. The default is a local server at `http://localhost:8000/v1/chat/completions`.
-Change the model and endpoint under `[models]` in the settings screen or with
-`lg config`. Nothing is sent anywhere unless you point it at a remote endpoint.
-If nothing answers there, lg says so once, names the endpoint, and stops
-asking on its own for the rest of the session; `Ctrl+R` in the commit modal
-still asks.
+Commit messages, reviews and conflict resolutions are requested from Claude.
+Every request runs through the `claude` CLI with its tools, MCP servers and
+settings files turned off, using your Claude Code login. `models.claude_model`
+(Settings → models, `L`, or `LG_LLM_MODEL` for one run) picks `sonnet`, `opus`,
+`haiku` or a full model id; empty uses the CLI's default. If the CLI cannot be
+started, lg says so once and stops asking on its own for the rest of the
+session; `Ctrl+R` in the commit modal still asks. `models.enabled = false`
+turns model requests off altogether.
 
-To have Claude answer everything instead, set `models.provider` to `claude`
-(Settings → models, or `LG_LLM_PROVIDER=claude` for one run). Every request then
-runs through the `claude` CLI with its tools, MCP servers and settings files
-turned off, using your Claude Code login. `models.claude_model` picks `sonnet`,
-`opus`, `haiku` or a full model id; empty uses the CLI's default.
+`o` opens the selected file at its line, or the project, in Olive through
+the `olive` command (Olive → Install Terminal Tool). Set `tools.editor` to use another editor instead.
 
 ## Installing
 

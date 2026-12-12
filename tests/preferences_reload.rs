@@ -30,7 +30,6 @@ fn lg_config_set(home: &Path, root: &Path, key: &str, value: &str, scope: &str) 
         .env("HOME", home)
         .env("LG_PREFERENCES_DIR", home.join("config"))
         .env("LG_SETTINGS_DIR", home.join("legacy"))
-        .env("LG_CONFIG_FILE", home.join("model"))
         .output()
         .unwrap();
     assert!(
@@ -68,7 +67,6 @@ fn preferences_saved_by_another_lg_reach_a_running_one() {
     unsafe {
         std::env::set_var("LG_PREFERENCES_DIR", home.join("config"));
         std::env::set_var("LG_SETTINGS_DIR", home.join("legacy"));
-        std::env::set_var("LG_CONFIG_FILE", home.join("model"));
     }
     lg::git::set_active_repo(&repo);
     assert!(lg::preferences::load().config.tools.decorative_animations);

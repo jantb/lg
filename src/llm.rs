@@ -11,16 +11,14 @@ mod provider;
 mod reply;
 mod stats;
 mod stream;
-mod think;
 
 pub use claude::{
     ClaudeModel, claude_models, prime_claude_models_async, run_claude_check, served_claude_models,
 };
 pub use prompt::{GIVE_UP_PHRASE, build_conflict_hunk_prompt};
 pub use provider::{
-    LlmProvider, api_key, available_models, clear_saved_llm_settings, config_file_display,
-    current_claude_model, current_endpoint, current_model, current_provider, endpoint_for_provider,
-    env_model_active, env_provider_active, models_arrived, prime_models_async, save_llm_settings,
+    clear_saved_llm_settings, config_file_display, configured_claude_model, current_model,
+    env_model_active, save_llm_settings,
 };
 
 /// What an answer says when the server stopped it at the budget rather than at
@@ -47,32 +45,14 @@ pub use prompt::{
 use reply::parse_conventions;
 use stream::{ChatMessage, ChatTask, stream_messages, stream_prompt};
 
-/// The commit message is written without a budget. A message cut off at one
-/// reads as a finished message and gets committed as it stands, and the length
-/// worth enforcing is the subject and body limits this checkout configures —
-/// applied to a whole message afterwards, not a token count the server stops
-/// mid-word on. Reasoning a model does anyway spends from the same budget,
-/// which is how a short message ran out of one. Zero leaves the cap off the
-/// request.
-const COMMIT_NUM_PREDICT: i32 = 0;
-const CONVENTIONS_NUM_PREDICT: i32 = 300;
-const GUIDED_STEP_NUM_PREDICT: i32 = 2_048;
-const GUIDED_OVERVIEW_NUM_PREDICT: i32 = 2_048;
-const GUIDED_FINAL_NUM_PREDICT: i32 = 2_048;
-/// Enough for a conflict the local model is allowed to try at all: both sides
-/// of one hunk and a little joining. A budget large enough for a whole file
-/// would only buy a longer wrong answer.
-const CONFLICT_HUNK_NUM_PREDICT: i32 = 1_024;
-
-/// Stream tokens from the local mtplx chat endpoint, routing reasoning chunks
-/// (and any inline `<think>...</think>` content) to [`GenMsg::Thinking`], and
-/// content chunks to [`GenMsg::Output`].
+/// Stream the commit message from the model, routing reasoning chunks to
+/// [`GenMsg::Thinking`] and content chunks to [`GenMsg::Output`].
 /// Ends with a [`GenMsg::Done`] or [`GenMsg::Error`].
 pub fn stream_commit_message(diff: String, tx: Sender<GenMsg>) {
     let settings = crate::settings::load();
     stream_prompt(
         build_commit_prompt(&diff, &settings),
-        ChatTask::new("lg-commit", COMMIT_NUM_PREDICT, false),
+        ChatTask::new(false),
         reply::COMMIT,
         tx,
     );
@@ -88,7 +68,7 @@ pub fn suggest_repo_conventions(history: String, tx: Sender<crate::state::Settin
     std::thread::spawn(move || {
         stream_prompt(
             build_conventions_prompt(&history),
-            ChatTask::new("lg-conventions", CONVENTIONS_NUM_PREDICT, false),
+            ChatTask::new(false),
             reply::CONVENTIONS,
             gen_tx,
         );
@@ -131,12 +111,7 @@ pub fn stream_guided_step(overview: String, file: String, tx: Sender<GenMsg>) {
             content: file,
         },
     ];
-    stream_messages(
-        messages,
-        ChatTask::new("lg-guided-step", GUIDED_STEP_NUM_PREDICT, false),
-        reply::REVIEW_CHAT,
-        tx,
-    );
+    stream_messages(messages, ChatTask::new(false), reply::REVIEW_CHAT, tx);
 }
 
 /// A file read again after the reviewer changed it: what became of the
@@ -152,19 +127,14 @@ pub fn stream_guided_step_recheck(overview: String, file: String, tx: Sender<Gen
             content: file,
         },
     ];
-    stream_messages(
-        messages,
-        ChatTask::new("lg-guided-recheck", GUIDED_STEP_NUM_PREDICT, false),
-        reply::REVIEW_CHAT,
-        tx,
-    );
+    stream_messages(messages, ChatTask::new(false), reply::REVIEW_CHAT, tx);
 }
 
 /// What a guided review opens on: the plan its walk modes order the files by.
 pub fn stream_guided_overview(context: String, tx: Sender<GenMsg>) {
     stream_prompt(
         build_guided_overview_prompt(&context, &crate::settings::load()),
-        ChatTask::new("lg-guided-overview", GUIDED_OVERVIEW_NUM_PREDICT, false),
+        ChatTask::new(false),
         reply::REVIEW_CHAT,
         tx,
     );
@@ -174,7 +144,7 @@ pub fn stream_guided_overview(context: String, tx: Sender<GenMsg>) {
 pub fn stream_guided_final(context: String, tx: Sender<GenMsg>) {
     stream_prompt(
         build_guided_final_prompt(&context, &crate::settings::load()),
-        ChatTask::new("lg-guided-final", GUIDED_FINAL_NUM_PREDICT, false),
+        ChatTask::new(false),
         reply::REVIEW_CHAT,
         tx,
     );
@@ -184,7 +154,7 @@ pub fn stream_guided_final(context: String, tx: Sender<GenMsg>) {
 pub fn stream_guided_final_recheck(context: String, tx: Sender<GenMsg>) {
     stream_prompt(
         build_guided_final_recheck_prompt(&context, &crate::settings::load()),
-        ChatTask::new("lg-guided-final-recheck", GUIDED_FINAL_NUM_PREDICT, false),
+        ChatTask::new(false),
         reply::REVIEW_CHAT,
         tx,
     );
@@ -198,18 +168,11 @@ pub fn stream_guided_final_recheck(context: String, tx: Sender<GenMsg>) {
 /// a model that deliberates about it spends its budget arguing rather than
 /// merging. A conflict that needs the arguing is one to hand to claude instead.
 /// Put one conflict, already written up by [`build_conflict_hunk_prompt`], to
-/// the local model. The prompt is built by the caller so that what the model
+/// the model. The prompt is built by the caller so that what the model
 /// was shown can be logged next to what it answered.
 pub fn stream_conflict_hunk(prompt: String, tx: Sender<GenMsg>) {
-    stream_prompt(
-        prompt,
-        ChatTask::new("lg-conflict", CONFLICT_HUNK_NUM_PREDICT, false),
-        reply::CONFLICT_HUNK,
-        tx,
-    );
+    stream_prompt(prompt, ChatTask::new(false), reply::CONFLICT_HUNK, tx);
 }
-
-pub(crate) use provider::{legacy_model, legacy_model_file};
 
 #[cfg(test)]
 mod tests {
@@ -217,21 +180,8 @@ mod tests {
 
     #[test]
     fn a_commit_message_is_written_without_reasoning_first() {
-        let task = ChatTask::new("lg-commit", COMMIT_NUM_PREDICT, false);
+        let task = ChatTask::new(false);
 
         assert!(!task.thinking);
-    }
-
-    /// A commit message that stops mid-word is committed as it stands, so
-    /// nothing cuts one off part-way: the message is bounded by the limits the
-    /// checkout configures, which apply to the finished message.
-    #[test]
-    fn a_commit_message_is_written_to_no_token_budget() {
-        if std::env::var_os("LG_LLM_NUM_PREDICT").is_some() {
-            return;
-        }
-        let task = ChatTask::new("lg-commit", COMMIT_NUM_PREDICT, false);
-
-        assert_eq!(task.num_predict, 0, "the commit message has no cap");
     }
 }

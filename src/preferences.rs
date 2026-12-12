@@ -46,33 +46,33 @@ impl Default for Writing {
 #[serde(default, deny_unknown_fields)]
 pub struct Models {
     /// Whether lg talks to the model at all. Off, the commit message is typed,
-    /// conflicts are left to the person, and the review assists stay quiet,
-    /// so nothing waits on a server that is not running.
+    /// conflicts are left to the person, and the review assists stay quiet.
     pub enabled: bool,
-    /// Who answers: `local` for the chat endpoint below, or `claude` for the
-    /// `claude` CLI, which then writes every commit message, review assist,
-    /// chat reply and conflict resolution.
-    pub provider: crate::llm::LlmProvider,
-    pub model: String,
-    pub endpoint: String,
-    /// The model the `claude` provider asks for (`sonnet`, `opus`, `haiku` or
-    /// a full id). Empty uses the Claude agent profile's model, or the CLI's
+    /// The model the `claude` CLI asks for (`sonnet`, `opus`, `haiku` or a
+    /// full id). Empty uses the Claude agent profile's model, or the CLI's
     /// default.
     pub claude_model: String,
+    /// What a file written while lg could also talk to a local chat endpoint
+    /// may still say about it: `provider`, `model` and `endpoint`. Read and
+    /// ignored, so such a file stays valid; never written.
+    #[serde(skip_serializing)]
+    provider: Option<serde::de::IgnoredAny>,
+    #[serde(skip_serializing)]
+    model: Option<serde::de::IgnoredAny>,
+    #[serde(skip_serializing)]
+    endpoint: Option<serde::de::IgnoredAny>,
 }
 impl Default for Models {
     fn default() -> Self {
         Self {
             enabled: true,
-            provider: crate::llm::LlmProvider::Mtplx,
-            model: crate::config::LLM_MODEL.into(),
-            endpoint: crate::config::MTPLX_CHAT_ENDPOINT.into(),
             claude_model: String::new(),
+            provider: None,
+            model: None,
+            endpoint: None,
         }
     }
 }
-/// The providers `models.provider` may name.
-pub const PROVIDERS: &[&str] = &crate::llm::LlmProvider::CONFIG_VALUES;
 /// A setting stored as one word out of a fixed few. The file holds the word;
 /// anything else is refused with `$refusal` when the file is read, which keeps
 /// that file out of the effective configuration as any invalid file is.

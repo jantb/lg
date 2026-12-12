@@ -60,8 +60,8 @@ pub(super) fn gutter(
     )
 }
 
-/// Draw the editor; `notes` is how the local model settled each conflict,
-/// when it was the local model that did.
+/// Draw the editor; `notes` is how the model settled each conflict,
+/// when it was the model that did.
 pub(crate) fn render(editor: &MergeEditor, notes: &[String], area: Rect, frame: &mut Frame) {
     if area.width < 12 || area.height < 4 {
         return;
@@ -285,7 +285,7 @@ pub(super) fn render_rules(
                 let (text, background) = if hunk_state.accepted {
                     let how = match hunk_state.applied.as_slice() {
                         _ if hunk_state.at_start() && notes.get(*hunk).is_some() => {
-                            format!("local model {}", notes[*hunk])
+                            format!("model {}", notes[*hunk])
                         }
                         [Side::Ours] => "ours".to_string(),
                         [Side::Theirs] => "theirs".to_string(),

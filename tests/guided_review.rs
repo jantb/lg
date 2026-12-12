@@ -94,7 +94,6 @@ fn a_guided_review_keeps_its_notes_sees_edits_and_on_main_walks_the_changes() {
     unsafe {
         std::env::set_var("LG_PREFERENCES_DIR", home.join("config"));
         std::env::set_var("LG_SETTINGS_DIR", home.join("legacy"));
-        std::env::set_var("LG_CONFIG_FILE", home.join("model"));
     }
     lg::git::set_active_repo(&repo);
 

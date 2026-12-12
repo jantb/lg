@@ -1,0 +1,11 @@
+name = "project"
+preset = "rust"
+rules = []
+allow_commit = false
+
+[params]
+PROJECT_ROOT = "/Users/jan.tore.boe/priv/lg/crates/terrarium/temp/test_f371f09a-4e9c-4b47-b217-6cc32f6d5369/project"
+
+[network]
+proxy_enabled = true
+allowed_domains = []

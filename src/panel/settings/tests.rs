@@ -401,34 +401,6 @@ fn an_environment_branch_is_picked_from_the_local_branches() {
 }
 
 #[test]
-fn the_model_is_picked_from_what_the_endpoint_serves() {
-    let mut state = AppState::default();
-    state.decorative_animations = false;
-    state.settings_hub = Settings {
-        category: 2,
-        draft: json!({"endpoint": "http://localhost:8000/v1/chat/completions", "model": "old"}),
-        models: vec!["Qwen3-27B".into(), "gpt-oss-120b".into()],
-        ..Settings::default()
-    };
-    state.settings_hub.original = state.settings_hub.draft.clone();
-    select(&mut state, "/model");
-    press(&mut state, KeyCode::Enter);
-    let screen = text(&drawn(&state, Rect::new(0, 0, 120, 40)));
-    assert!(screen.contains("Qwen3-27B"), "{screen}");
-    assert!(screen.contains("gpt-oss-120b"), "{screen}");
-    for c in "gpt".chars() {
-        press(&mut state, KeyCode::Char(c));
-    }
-    press(&mut state, KeyCode::Down);
-    press(&mut state, KeyCode::Enter);
-    assert!(!state.settings_hub.editing);
-    assert_eq!(
-        state.settings_hub.draft["model"],
-        Value::String("gpt-oss-120b".into())
-    );
-}
-
-#[test]
 fn a_claude_alias_shows_which_model_it_stands_for() {
     let mut state = AppState::default();
     state.decorative_animations = false;
@@ -461,58 +433,6 @@ fn a_claude_alias_shows_which_model_it_stands_for() {
     assert_eq!(
         state.settings_hub.draft["claude_model"],
         Value::String("opus".into())
-    );
-}
-
-/// The settings only one provider reads sit under that provider's
-/// heading, and the heading of the provider not chosen says it is unused.
-#[test]
-fn the_provider_not_chosen_is_marked_unused() {
-    let mut state = AppState::default();
-    state.decorative_animations = false;
-    state.settings_hub = Settings {
-        category: 2,
-        draft: json!({
-            "enabled": true,
-            "provider": "claude",
-            "endpoint": "http://localhost:8000/v1/chat/completions",
-            "model": "Qwen3-27B",
-            "claude_model": "opus",
-        }),
-        ..Settings::default()
-    };
-    state.settings_hub.original = state.settings_hub.draft.clone();
-    let heading = |state: &AppState, name: &str| {
-        text(&drawn(state, Rect::new(0, 0, 120, 40)))
-            .lines()
-            .find(|l| {
-                l.trim_start_matches(|c: char| !c.is_alphanumeric())
-                    .starts_with(&format!("{name}  "))
-            })
-            .map(str::to_string)
-            .unwrap_or_default()
-    };
-    assert!(
-        heading(&state, "local").contains("not used"),
-        "{}",
-        heading(&state, "local")
-    );
-    assert!(
-        !heading(&state, "claude").contains("not used"),
-        "{}",
-        heading(&state, "claude")
-    );
-
-    state.settings_hub.draft["provider"] = json!("local");
-    assert!(
-        heading(&state, "claude").contains("not used"),
-        "{}",
-        heading(&state, "claude")
-    );
-    assert!(
-        !heading(&state, "local").contains("not used"),
-        "{}",
-        heading(&state, "local")
     );
 }
 

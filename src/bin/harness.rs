@@ -1,14 +1,14 @@
 /// Evaluation harness for `lg`.
 ///
 /// Creates throwaway git repos in tempdirs, exercises every `lg::git` function,
-/// drives a headless TUI session, and optionally calls the local LLM if reachable.
+/// drives a headless TUI session, and calls the model through the claude CLI
+/// when `LG_HARNESS_LLM` is set.
 /// Prints a final summary and exits with code 0 iff failed == 0.
 use std::{
     fs,
     path::Path,
     process::{Command, Output},
     sync::atomic::{AtomicUsize, Ordering},
-    time::Duration,
 };
 
 use ratatui::{
@@ -140,27 +140,10 @@ fn seed_mixed_status(dir: &Path) {
 
 // ── LLM probe ─────────────────────────────────────────────────────────────────
 
-fn mtplx_server_reachable() -> bool {
-    let endpoint = lg::llm::current_endpoint();
-    let base = endpoint
-        .trim_end_matches("/chat/completions")
-        .trim_end_matches('/');
-    let Some(client) = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_millis(500))
-        .build()
-        .ok()
-    else {
-        return false;
-    };
-    let mut request = client.get(format!("{base}/models"));
-    if let Some(key) = lg::llm::api_key() {
-        request = request.bearer_auth(key);
-    }
-    request
-        .send()
-        .ok()
-        .map(|r| r.status().is_success())
-        .unwrap_or(false)
+/// Whether to ask the model for real. It is a `claude -p` run on the login of
+/// whoever runs the harness, so it happens only when asked for.
+fn llm_probe_wanted() -> bool {
+    std::env::var_os("LG_HARNESS_LLM").is_some_and(|value| !value.is_empty())
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────
@@ -361,8 +344,8 @@ fn main() {
         Ok(())
     });
 
-    // ── LLM (skipped if not reachable) ────────────────────────────────────────
-    if mtplx_server_reachable() {
+    // ── LLM (skipped unless LG_HARNESS_LLM is set) ───────────────────────────
+    if llm_probe_wanted() {
         check!("llm stream_commit_message yields a final message", {
             let diff = "diff --git a/foo.rs b/foo.rs\n--- a/foo.rs\n+++ b/foo.rs\n@@ -1 +1 @@\n-fn old() {}\n+fn new() {}";
             let (tx, rx) = std::sync::mpsc::channel();
@@ -397,7 +380,7 @@ fn main() {
     } else {
         skip!(
             "llm stream_commit_message",
-            "mtplx server not reachable at configured endpoint"
+            "set LG_HARNESS_LLM=1 to ask the claude CLI"
         );
     }
 

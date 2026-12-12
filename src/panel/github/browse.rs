@@ -15,13 +15,14 @@ use super::load::{load_owners, load_pull_requests, load_repositories, step_owner
 use super::lookup::{
     clone_destination, clone_request, selected_pr, visible_repos, worktree_path_for,
 };
-use super::{Compose, CreateField, Mode, Tab, inbox, threads};
+use super::{Compose, CreateField, Mode, Tab, inbox, issues, threads};
 
 pub fn handle_key(state: &mut AppState, key: KeyEvent) -> Result<()> {
     match state.github.mode {
         Mode::Browse => match state.github.tab {
             Tab::Inbox => inbox::handle_key(state, key),
             Tab::PullRequests => browse_pull_requests(state, key),
+            Tab::Issues => issues::handle_key(state, key),
             Tab::Repositories => browse_repositories(state, key),
         },
         Mode::Compose { .. } => compose_key(state, key),
@@ -29,19 +30,22 @@ pub fn handle_key(state: &mut AppState, key: KeyEvent) -> Result<()> {
         Mode::ConfirmClose { number } => confirm_close_key(state, number, key),
         Mode::Create(_) => create_key(state, key),
         Mode::Threads(_) => threads::handle_key(state, key),
+        Mode::Answer { .. } => issues::answer_key(state, key),
+        Mode::ConfirmCloseIssue { number } => issues::confirm_close_key(state, number, key),
     }
     Ok(())
 }
 
 /// Whether what is typed goes into text: a review, a reply, a new pull
-/// request, the chat beside the conversations, or the repository search. The
+/// request, the answer to an issue, the chat beside the conversations, or the
+/// repository search. The
 /// keys that move the focus are then letters like any other.
 pub fn typing(state: &AppState) -> bool {
     match &state.github.mode {
         Mode::Browse => state.github.tab == Tab::Repositories,
-        Mode::Compose { .. } | Mode::Create(_) => true,
+        Mode::Compose { .. } | Mode::Create(_) | Mode::Answer { .. } => true,
         Mode::Threads(view) => view.reply.is_some() || threads::chat::chat_has_keyboard(state),
-        Mode::Merge(_) | Mode::ConfirmClose { .. } => false,
+        Mode::Merge(_) | Mode::ConfirmClose { .. } | Mode::ConfirmCloseIssue { .. } => false,
     }
 }
 
@@ -60,6 +64,11 @@ pub(super) fn show_tab(state: &mut AppState, tab: Tab) {
         }
         Tab::PullRequests if state.github.prs_loading.is_none() && state.github.prs.is_empty() => {
             load_pull_requests(state)
+        }
+        Tab::Issues
+            if state.github.issues.loading.is_none() && state.github.issues.list.is_empty() =>
+        {
+            issues::load(state)
         }
         Tab::Repositories
             if state.github.repos_loading.is_none() && state.github.repos.is_empty() =>
@@ -279,6 +288,7 @@ pub fn handle_paste(state: &mut AppState, text: &str) -> bool {
     let one_line = || text.replace(['\r', '\n'], " ");
     match &mut state.github.mode {
         Mode::Compose { text: typed, .. } => typed.insert_str(&one_line()),
+        Mode::Answer { text: typed, .. } => typed.insert_str(&text.replace('\r', "")),
         Mode::Create(form) => match form.field {
             CreateField::Body => form.body.insert_str(&text.replace('\r', "")),
             CreateField::Title => form.title.insert_str(&one_line()),

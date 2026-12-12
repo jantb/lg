@@ -48,7 +48,6 @@ fn fresh_home(temp: &Path, name: &str) {
         std::env::set_var("HOME", &home);
         std::env::set_var("LG_PREFERENCES_DIR", home.join("config"));
         std::env::set_var("LG_SETTINGS_DIR", home.join("legacy"));
-        std::env::set_var("LG_CONFIG_FILE", home.join("model"));
     }
     lg::preferences::invalidate();
 }
@@ -128,13 +127,7 @@ fn saving_writes_only_what_was_changed_to_the_chosen_scope() {
     // SAFETY: the only test in the binary, before anything else runs.
     unsafe {
         std::env::set_var("PATH", &bin);
-        for name in [
-            "LG_LLM_ENABLED",
-            "LG_LLM_MODEL",
-            "LG_LLM_PROVIDER",
-            "LG_MTPLX_CHAT_ENDPOINT",
-            "LG_MTPLX_URL",
-        ] {
+        for name in ["LG_LLM_ENABLED", "LG_LLM_MODEL"] {
             std::env::remove_var(name);
         }
     }
@@ -171,7 +164,7 @@ fn saving_writes_only_what_was_changed_to_the_chosen_scope() {
     lg::preferences::save_category(
         Scope::Repository,
         "models",
-        json!({"model": "repo-a-model"}),
+        json!({"claude_model": "repo-a-model"}),
     )
     .unwrap();
     lg::preferences::save_category(
@@ -184,15 +177,15 @@ fn saving_writes_only_what_was_changed_to_the_chosen_scope() {
     .unwrap();
     lg::preferences::invalidate();
     save_in_hub(Category::Models, Scope::User, |draft| {
-        draft["endpoint"] = json!("http://user.example/v1/chat/completions")
+        draft["enabled"] = json!(false)
     });
     save_in_hub(Category::Branches, Scope::User, |draft| {
         draft["remote"] = json!("upstream")
     });
-    config_set(&["models.claude_model", "\"opus\"", "--scope", "user"]);
     work_in(&repo_b);
-    assert_ne!(models().model, "repo-a-model");
-    assert_eq!(models().endpoint, "http://user.example/v1/chat/completions");
+    assert_ne!(models().claude_model, "repo-a-model");
+    assert!(!models().enabled);
+    config_set(&["models.claude_model", "\"opus\"", "--scope", "user"]);
     assert_eq!(models().claude_model, "opus");
     assert_eq!(branches().remote, "upstream");
     assert!(!environment_branches().contains(&"staging".to_string()));
@@ -201,30 +194,17 @@ fn saving_writes_only_what_was_changed_to_the_chosen_scope() {
     // later change there still reaches this repository.
     fresh_home(temp.path(), "home-pin");
     work_in(&repo_a);
-    lg::preferences::save_category(
-        Scope::User,
-        "models",
-        json!({"endpoint": "http://first.example/v1/chat/completions"}),
-    )
-    .unwrap();
+    lg::preferences::save_category(Scope::User, "models", json!({"enabled": true})).unwrap();
     lg::preferences::invalidate();
     save_in_hub(Category::Models, Scope::Repository, |draft| {
-        draft["model"] = json!("repo-model")
+        draft["claude_model"] = json!("repo-model")
     });
+    assert_eq!(models().claude_model, "repo-model");
     config_set(&["models.claude_model", "\"haiku\"", "--scope", "repository"]);
-    lg::preferences::save_category(
-        Scope::User,
-        "models",
-        json!({"endpoint": "http://second.example/v1/chat/completions"}),
-    )
-    .unwrap();
+    lg::preferences::save_category(Scope::User, "models", json!({"enabled": false})).unwrap();
     lg::preferences::invalidate();
-    assert_eq!(models().model, "repo-model");
     assert_eq!(models().claude_model, "haiku");
-    assert_eq!(
-        models().endpoint,
-        "http://second.example/v1/chat/completions"
-    );
+    assert!(!models().enabled);
 
     // A model named for one run in the environment is not saved with an
     // unrelated change.
@@ -240,7 +220,6 @@ fn saving_writes_only_what_was_changed_to_the_chosen_scope() {
     // SAFETY: as above.
     unsafe { std::env::remove_var("LG_LLM_MODEL") };
     lg::preferences::invalidate();
-    assert_ne!(models().model, "env-model");
     assert_eq!(models().claude_model, "sonnet");
 
     // An environment deleted in the hub stays deleted, whether the

@@ -25,10 +25,7 @@ fn lg(home: &Path, root: &Path, args: &[&str]) -> Output {
         .env("HOME", home)
         .env("LG_PREFERENCES_DIR", home.join("config"))
         .env("LG_SETTINGS_DIR", home.join("legacy"))
-        .env("LG_CONFIG_FILE", home.join("model"))
         .env_remove("LG_LLM_MODEL")
-        .env_remove("LG_MTPLX_CHAT_ENDPOINT")
-        .env_remove("LG_MTPLX_URL")
         .output()
         .unwrap()
 }

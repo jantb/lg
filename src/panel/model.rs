@@ -26,7 +26,7 @@ pub fn render(state: &AppState, area: Rect, frame: &mut Frame) {
         return;
     }
 
-    let mode = if crate::llm::env_model_active() || crate::llm::env_provider_active() {
+    let mode = if crate::llm::env_model_active() {
         "env override"
     } else {
         "saved/default"
@@ -49,21 +49,6 @@ pub fn render(state: &AppState, area: Rect, frame: &mut Frame) {
             Span::styled("Repo:  ", Style::default().fg(Color::Yellow)),
             Span::styled(
                 state.settings_dir.clone(),
-                Style::default().fg(Color::DarkGray),
-            ),
-        ]),
-        Line::from(vec![
-            Span::styled("Provider ", Style::default().fg(Color::Yellow)),
-            Span::styled(
-                state.llm_provider.label(),
-                Style::default()
-                    .fg(Color::LightCyan)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw("   "),
-            Span::styled("Endpoint ", Style::default().fg(Color::Yellow)),
-            Span::styled(
-                crate::llm::endpoint_for_provider(state.llm_provider),
                 Style::default().fg(Color::DarkGray),
             ),
         ]),
@@ -334,7 +319,7 @@ fn save_line(state: &AppState) -> Line<'static> {
 fn hint_for(state: &AppState) -> &'static str {
     match state.settings_field {
         SettingsField::Model => {
-            "Enter to pick from the models this server reports, or type a value."
+            "Enter to pick from the Claude models the CLI offers, or type one. Empty uses the CLI's default."
         }
         SettingsField::PrLanguage => {
             "Language for generated commit messages, PR text, and review prose."
@@ -362,10 +347,8 @@ fn choice_index(state: &AppState) -> Option<usize> {
 fn field_choices(state: &AppState) -> Vec<String> {
     match state.settings_field {
         SettingsField::CommentStyle => state.settings_comment_style_choices.clone(),
-        // What the server says it serves, so the list is the models that will
-        // actually answer. It falls back to the compiled-in name only while
-        // the server has not been reached, which is also the only time that
-        // name is the best guess available.
+        // What the claude CLI says it serves, or the family aliases until it
+        // has answered.
         SettingsField::Model if !state.llm_model_choices.is_empty() => {
             state.llm_model_choices.clone()
         }
@@ -516,7 +499,6 @@ fn save(state: &mut AppState) {
     state.settings_mode = SettingsMode::Browse;
     state.pending_action = Some(PendingAction::SaveSettings {
         model: state.llm_model_input.clone(),
-        provider: state.llm_provider,
         pr_language: state.settings_pr_language_input.clone(),
         comment_style: state.settings_comment_style_input.clone(),
     });

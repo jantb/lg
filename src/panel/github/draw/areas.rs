@@ -27,6 +27,8 @@ pub(in crate::panel::github) enum HeaderClick {
     NextFilter,
     /// Whether drafts are shown, which flips.
     Drafts,
+    /// The issue filter shown, which steps to the next one.
+    NextIssueFilter,
     /// An owner to list the repositories of, by its place among
     /// [`owner_choices`](crate::panel::github::GitHub::owner_choices).
     Owner(usize),
@@ -64,7 +66,7 @@ pub(in crate::panel::github) fn header_click(
 /// How a tab splits its body between the list and the details.
 pub(super) fn columns(tab: Tab) -> &'static [Constraint] {
     match tab {
-        Tab::PullRequests => &[Constraint::Percentage(42), Constraint::Min(20)],
+        Tab::PullRequests | Tab::Issues => &[Constraint::Percentage(42), Constraint::Min(20)],
         Tab::Inbox | Tab::Repositories => &[Constraint::Percentage(50), Constraint::Min(20)],
     }
 }
@@ -161,6 +163,7 @@ pub(in crate::panel::github) fn list_click(
     match gh.tab {
         Tab::Inbox => inbox::item_at(state, at(inbox::selected_row(state))),
         Tab::PullRequests => Some(at(gh.pr_idx)).filter(|&idx| idx < gh.prs.len()),
+        Tab::Issues => Some(at(gh.issues.idx)).filter(|&idx| idx < gh.issues.list.len()),
         Tab::Repositories => Some(at(gh.repo_idx)).filter(|&idx| idx < visible_repos(gh).len()),
     }
 }

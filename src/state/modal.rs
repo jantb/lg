@@ -103,7 +103,7 @@ impl AppState {
         agents[self.agent_pick_idx.min(agents.len() - 1)]
     }
 
-    /// The conflicted files the local model has not settled — what is left for
+    /// The conflicted files the model has not settled — what is left for
     /// somebody to read.
     pub fn unresolved_conflicts(&self) -> Vec<String> {
         self.conflict
@@ -216,7 +216,6 @@ impl SettingsField {
     /// Rows whose value is chosen from a list; the rest are typed into.
     pub fn choices(self) -> &'static [&'static str] {
         match self {
-            Self::Model => crate::config::LLM_MODEL_CHOICES,
             Self::PrLanguage => crate::config::PR_LANGUAGE_CHOICES,
             _ => &[],
         }
@@ -331,7 +330,6 @@ pub enum PendingAction {
     },
     SaveSettings {
         model: String,
-        provider: crate::llm::LlmProvider,
         pr_language: String,
         comment_style: String,
     },
@@ -508,6 +506,17 @@ pub enum GitHubAction {
         number: u64,
     },
     Create(crate::github::NewPullRequest),
+    /// Answer an issue with a comment.
+    IssueComment {
+        number: u64,
+        body: String,
+    },
+    CloseIssue {
+        number: u64,
+    },
+    ReopenIssue {
+        number: u64,
+    },
     /// Clone a repository into `dir` and point lg at it.
     Clone {
         repo: String,
@@ -648,7 +657,7 @@ impl AppState {
         if self.commit_message.is_empty() && !self.generating() && self.ai_assist {
             if self.model_server_unreachable {
                 self.set_status(
-                    "no model server answered earlier \u{2014} type the message, or Ctrl+R to ask again",
+                    "the model could not be reached earlier \u{2014} type the message, or Ctrl+R to ask again",
                     false,
                 );
             } else {

@@ -11,19 +11,10 @@ use super::{
     App, spawn_force_push, spawn_operation, spawn_operation_with_progress, spawn_pull, spawn_push,
 };
 
-/// Saves the LLM choice and this checkout's settings together, so the settings
-/// modal's single save either lands fully or reports why it did not.
-fn save_settings(
-    model: &str,
-    provider: crate::llm::LlmProvider,
-    pr_language: &str,
-    comment_style: &str,
-) -> Result<()> {
-    // With claude answering, the field shows the Claude model, which is
-    // chosen in Settings; saving it here would overwrite the local model.
-    if provider != crate::llm::LlmProvider::Claude {
-        crate::llm::save_llm_settings(model, provider)?;
-    }
+/// Saves the model choice and this checkout's settings together, so the
+/// settings modal's single save either lands fully or reports why it did not.
+fn save_settings(model: &str, pr_language: &str, comment_style: &str) -> Result<()> {
+    crate::llm::save_llm_settings(model)?;
     // The footer names the model that last answered over the one configured.
     // That was right until now; the next answer will come from this one.
     crate::llm::forget_last_stats();
@@ -38,17 +29,12 @@ fn save_settings(
 
 fn refresh_llm_settings_state(state: &mut AppState) {
     state.llm_model = crate::llm::current_model();
-    state.llm_provider = crate::llm::current_provider();
-    state.llm_provider_idx = crate::llm::LlmProvider::ALL
-        .iter()
-        .position(|provider| *provider == state.llm_provider)
-        .unwrap_or(0);
     state.llm_config_path = crate::llm::config_file_display();
-    // The server may be somewhere else now; let the commit modal ask it.
+    // Another model may answer now; let the commit modal ask it.
     state.model_server_unreachable = false;
 }
 
-/// The actions that send a request to the model server.
+/// The actions that send a request to the model.
 fn asks_the_model(action: &PendingAction) -> bool {
     matches!(action, PendingAction::GenerateMessage)
 }
@@ -197,16 +183,15 @@ impl App {
 
             PendingAction::SaveSettings {
                 model,
-                provider,
                 pr_language,
                 comment_style,
             } => self.settle(
-                save_settings(&model, provider, &pr_language, &comment_style),
+                save_settings(&model, &pr_language, &comment_style),
                 "settings save failed",
                 |app, ()| {
                     app.reload_settings_state();
                     app.state.modal = Modal::None;
-                    if crate::llm::env_model_active() || crate::llm::env_provider_active() {
+                    if crate::llm::env_model_active() {
                         app.state
                             .set_status("saved settings; env override is active", false);
                     } else {

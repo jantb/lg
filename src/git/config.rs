@@ -201,6 +201,9 @@ fn open_project_command(command: IdeOpenCommand) -> Result<String> {
     Ok(format!("opened project in {}", command.program))
 }
 
+/// The editor files and projects open in when Settings names none.
+const DEFAULT_EDITOR: &str = "olive";
+
 pub(super) fn build_project_open_command(root: &str) -> IdeOpenCommand {
     let tools = crate::preferences::load().config.tools;
     if !tools.editor.is_empty() {
@@ -212,9 +215,8 @@ pub(super) fn build_project_open_command(root: &str) -> IdeOpenCommand {
             line: 1,
         };
     }
-    let program = ide_program_for_project(Path::new(root));
     IdeOpenCommand {
-        program: program.to_string(),
+        program: DEFAULT_EDITOR.to_string(),
         args: vec![root.to_string()],
         line: 1,
     }
@@ -231,7 +233,6 @@ pub(super) fn build_ide_open_command(root: &str, path: &str, line: usize) -> Ide
             line: line.max(1),
         };
     }
-    let program = ide_program_for_path(path);
     let file = {
         let path = Path::new(path);
         if path.is_absolute() {
@@ -241,90 +242,12 @@ pub(super) fn build_ide_open_command(root: &str, path: &str, line: usize) -> Ide
         }
     };
     let line = line.max(1);
+    // Olive takes a file as `path:line` and opens it in the project it lies in.
     IdeOpenCommand {
-        program: program.to_string(),
-        args: vec![
-            root.to_string(),
-            "--line".to_string(),
-            line.to_string(),
-            file.to_string_lossy().into_owned(),
-        ],
+        program: DEFAULT_EDITOR.to_string(),
+        args: vec![format!("{}:{line}", file.to_string_lossy())],
         line,
     }
-}
-
-fn ide_program_for_path(path: &str) -> &'static str {
-    match Path::new(path)
-        .extension()
-        .and_then(|extension| extension.to_str())
-    {
-        Some("rs") => "rustrover",
-        _ => "idea",
-    }
-}
-
-fn ide_program_for_project(root: &Path) -> &'static str {
-    if root.join("Cargo.toml").exists() || project_contains_extension(root, "rs") {
-        return "rustrover";
-    }
-    "idea"
-}
-
-/// Directories that never help identify the project language and can be enormous.
-const SKIPPED_SCAN_DIRS: &[&str] = &[
-    ".git",
-    "target",
-    "build",
-    ".gradle",
-    "node_modules",
-    "vendor",
-    ".venv",
-    "venv",
-    "dist",
-    "out",
-    ".idea",
-    ".cache",
-    "__pycache__",
-];
-
-/// Depth and breadth caps for [`project_contains_extension`].
-///
-/// This scan runs on the UI thread when opening a project, so it must finish in
-/// bounded time even in a huge worktree. A source file that identifies the
-/// project language is essentially always near the root; walking an entire
-/// monorepo to find one is never worth freezing the TUI for.
-const MAX_SCAN_DEPTH: usize = 3;
-const MAX_SCAN_ENTRIES: usize = 4_000;
-
-fn project_contains_extension(root: &Path, extension: &str) -> bool {
-    // Breadth-first so shallow (likely) matches are found before deep ones.
-    let mut queue = std::collections::VecDeque::from([(root.to_path_buf(), 0usize)]);
-    let mut examined = 0usize;
-
-    while let Some((dir, depth)) = queue.pop_front() {
-        let Ok(entries) = fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            examined += 1;
-            if examined > MAX_SCAN_ENTRIES {
-                return false;
-            }
-            let path = entry.path();
-            let file_name = path.file_name().and_then(|name| name.to_str());
-            if file_name.is_some_and(|name| SKIPPED_SCAN_DIRS.contains(&name)) {
-                continue;
-            }
-            if path.is_dir() {
-                if depth < MAX_SCAN_DEPTH {
-                    queue.push_back((path, depth + 1));
-                }
-            } else if path.extension().and_then(|value| value.to_str()) == Some(extension) {
-                return true;
-            }
-        }
-    }
-    false
 }
 
 fn first_changed_line(path: &str) -> Option<usize> {
@@ -480,79 +403,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ide_open_command_uses_jetbrains_launcher_for_source_type() {
+    fn ide_open_command_opens_the_file_at_its_line_in_olive() {
         let kotlin = build_ide_open_command("/repo", "src/main/kotlin/App.kt", 42);
-        assert_eq!(kotlin.program, "idea");
-        assert_eq!(
-            kotlin.args,
-            vec!["/repo", "--line", "42", "/repo/src/main/kotlin/App.kt"]
-        );
+        assert_eq!(kotlin.program, "olive");
+        assert_eq!(kotlin.args, vec!["/repo/src/main/kotlin/App.kt:42"]);
 
-        let rust = build_ide_open_command("/repo", "src/main.rs", 7);
-        assert_eq!(rust.program, "rustrover");
-        assert_eq!(rust.args, vec!["/repo", "--line", "7", "/repo/src/main.rs"]);
+        let rust = build_ide_open_command("/repo", "src/main.rs", 0);
+        assert_eq!(rust.program, "olive");
+        assert_eq!(rust.args, vec!["/repo/src/main.rs:1"]);
 
-        let markdown = build_ide_open_command("/repo", "README.md", 1);
-        assert_eq!(markdown.program, "idea");
-        assert_eq!(
-            markdown.args,
-            vec!["/repo", "--line", "1", "/repo/README.md"]
-        );
-
-        let toml = build_ide_open_command(
+        let spaced = build_ide_open_command(
             "/repo",
             "scenarios/From Postman/household_join_leave_transactions_flow_v2.toml",
             3,
         );
-        assert_eq!(toml.program, "idea");
         assert_eq!(
-            toml.args,
-            vec![
-                "/repo",
-                "--line",
-                "3",
-                "/repo/scenarios/From Postman/household_join_leave_transactions_flow_v2.toml"
-            ]
+            spaced.args,
+            vec!["/repo/scenarios/From Postman/household_join_leave_transactions_flow_v2.toml:3"]
         );
-
-        let extensionless = build_ide_open_command("/repo", "Dockerfile", 1);
-        assert_eq!(extensionless.program, "idea");
     }
 
     #[test]
-    fn project_scan_finds_shallow_sources_but_stays_bounded() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-
-        // A source file at a normal depth is found.
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::write(root.join("src/main.rs"), "fn main() {}").unwrap();
-        assert_eq!(
-            build_project_open_command(&root.to_string_lossy()).program,
-            "rustrover"
-        );
-
-        // A heavy vendor directory is skipped outright, however deep it goes.
-        let other = tempfile::tempdir().unwrap();
-        let noisy = other.path().join("node_modules/pkg/deep/deeper");
-        std::fs::create_dir_all(&noisy).unwrap();
-        std::fs::write(noisy.join("mod.rs"), "fn main() {}").unwrap();
-        std::fs::write(other.path().join("App.kt"), "fun main() {}").unwrap();
-        assert_eq!(
-            build_project_open_command(&other.path().to_string_lossy()).program,
-            "idea",
-            "sources inside skipped vendor directories must not decide the IDE"
-        );
-
-        // A source file buried past the depth cap does not stall the scan.
-        let deep = tempfile::tempdir().unwrap();
-        let buried = deep.path().join("a/b/c/d/e/f");
-        std::fs::create_dir_all(&buried).unwrap();
-        std::fs::write(buried.join("main.rs"), "fn main() {}").unwrap();
-        assert_eq!(
-            build_project_open_command(&deep.path().to_string_lossy()).program,
-            "idea"
-        );
+    fn project_open_command_opens_the_root_in_olive() {
+        let command = build_project_open_command("/repo");
+        assert_eq!(command.program, "olive");
+        assert_eq!(command.args, vec!["/repo"]);
     }
 
     #[test]

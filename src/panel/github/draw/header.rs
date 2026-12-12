@@ -51,6 +51,8 @@ pub(super) fn header_spans(
     let mut spans = vec![
         tab(&inbox_label, Tab::Inbox),
         plain(Span::raw(" ")),
+        tab("Issues", Tab::Issues),
+        plain(Span::raw(" ")),
         tab("Pull requests", Tab::PullRequests),
         plain(Span::raw(" ")),
         tab("Repositories", Tab::Repositories),
@@ -100,6 +102,21 @@ pub(super) fn header_spans(
             if gh.prs_loading.is_some() {
                 spans.push(plain(Span::styled(
                     format!("   {} reading pull requests", spinner(state)),
+                    Style::default().fg(Color::Yellow),
+                )));
+            }
+        }
+        Tab::Issues => {
+            let next = Some(HeaderClick::NextIssueFilter);
+            spans.push((Span::styled("showing ", LABEL), next));
+            spans.push((
+                Span::styled(gh.issues.filter.label(), Style::default().fg(Color::Cyan)),
+                next,
+            ));
+            spans.push((Span::styled("  (s changes)", LABEL), next));
+            if gh.issues.loading.is_some() {
+                spans.push(plain(Span::styled(
+                    format!("   {} reading issues", spinner(state)),
                     Style::default().fg(Color::Yellow),
                 )));
             }

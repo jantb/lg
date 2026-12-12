@@ -204,6 +204,14 @@ pub(super) fn draw_detail(state: &AppState, area: Rect, frame: &mut Frame) {
                 Style::default().fg(Color::Green),
             )));
         }
+        None if matches!(item.subject, Subject::Issue(_))
+            && crate::panel::github::inbox::here(state, item) =>
+        {
+            lines.push(Line::from(Span::styled(
+                "Enter shows it among the issues, to read and answer",
+                LABEL,
+            )))
+        }
         None => lines.push(Line::from(Span::styled(
             "Enter opens it in the browser",
             LABEL,

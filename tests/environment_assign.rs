@@ -56,7 +56,6 @@ fn a_assigns_the_remote_branch_on_screen_and_protects_it() {
         std::env::set_var("HOME", &home);
         std::env::set_var("LG_PREFERENCES_DIR", home.join("config"));
         std::env::set_var("LG_SETTINGS_DIR", home.join("legacy"));
-        std::env::set_var("LG_CONFIG_FILE", home.join("model"));
     }
     lg::git::set_active_repo(&repo);
 

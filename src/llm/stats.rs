@@ -108,10 +108,9 @@ impl LlmPhase {
 
     /// Decode tokens per second so far, timed by lg so that it is available
     /// while the request is still running, which the server's own figure is
-    /// not. The token count is the server's where it reports progress
-    /// mid-stream; otherwise it is the number of chunks that have arrived,
-    /// which undercounts a server that commits several tokens per chunk, and
-    /// the figure is marked as an estimate. Prefill has no rate: nothing comes
+    /// not. The token count is the number of chunks that have arrived, which
+    /// undercounts a model that sends several tokens per chunk, so the figure
+    /// is marked as an estimate. Prefill has no rate: nothing comes
     /// back until it is over, and dividing the whole prompt by the time waited
     /// so far only ever counts down from a number that means nothing. `None`
     /// until decode has run long enough for the figure to settle.
@@ -257,8 +256,6 @@ struct InFlight {
     first_token: Option<Instant>,
     /// Chunks seen so far, standing in for tokens.
     chunks: u64,
-    /// Tokens committed so far, when the server says mid-stream.
-    server_tokens: Option<u64>,
 }
 
 #[derive(Default)]
@@ -286,7 +283,6 @@ impl Registry {
             prompt_bytes,
             first_token: None,
             chunks: 0,
-            server_tokens: None,
         });
         id
     }
@@ -296,15 +292,6 @@ impl Registry {
         if let Some(entry) = self.in_flight.iter_mut().find(|entry| entry.id == id) {
             entry.first_token.get_or_insert(at);
             entry.chunks += 1;
-        }
-    }
-
-    /// The server has said how many tokens it has committed so far. That
-    /// also means decoding has begun, whether or not any text has arrived.
-    fn note_progress(&mut self, id: u64, tokens: u64, at: Instant) {
-        if let Some(entry) = self.in_flight.iter_mut().find(|entry| entry.id == id) {
-            entry.first_token.get_or_insert(at);
-            entry.server_tokens = Some(tokens);
         }
     }
 
@@ -325,8 +312,8 @@ impl Registry {
         Some(match oldest.first_token {
             Some(at) => LlmPhase::Decode {
                 elapsed: now.saturating_duration_since(at),
-                tokens: oldest.server_tokens.unwrap_or(oldest.chunks),
-                counted: oldest.server_tokens.is_none(),
+                tokens: oldest.chunks,
+                counted: true,
             },
             None => LlmPhase::Prefill {
                 elapsed: now.saturating_duration_since(oldest.started),
@@ -371,11 +358,6 @@ impl Tracked {
     /// phase; every one counts towards the live decode rate.
     pub(super) fn note_token(&mut self) {
         registry().note_token(self.id, Instant::now());
-    }
-
-    /// The server reported how many tokens it has committed so far.
-    pub(super) fn note_progress(&mut self, tokens: u64) {
-        registry().note_progress(self.id, tokens, Instant::now());
     }
 
     /// What the server said this request cost, reported when the request
@@ -529,26 +511,6 @@ mod tests {
         );
         assert!(phase.describe().contains("~"), "{}", phase.describe());
         assert!(phase.describe().contains("tok/s"), "{}", phase.describe());
-    }
-
-    /// A server that commits several tokens per chunk, as mtplx does when
-    /// speculating, would read at half speed if chunks were counted. Its
-    /// own running count is taken over the chunks whenever it reports one.
-    #[test]
-    fn the_servers_running_count_beats_counting_chunks() {
-        let mut registry = Registry::new();
-        let start = Instant::now();
-        let id = registry.begin(start, 4_000);
-        for i in 0..=40 {
-            registry.note_token(id, start + Duration::from_millis(1_000 + i * 100));
-        }
-        registry.note_progress(id, 82, start + Duration::from_secs(5));
-
-        let phase = registry.phase_at(start + Duration::from_secs(5)).unwrap();
-        let rate = phase.live_tps().unwrap();
-        assert!((rate.tps - 20.5).abs() < 0.01, "{rate}");
-        assert!(!rate.estimated, "the server's count is a measurement");
-        assert!(!phase.describe().contains('~'), "{}", phase.describe());
     }
 
     /// Nothing comes back while the prompt is being read, so there is no rate

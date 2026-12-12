@@ -405,7 +405,7 @@ fn sorted(paths: &std::collections::HashSet<String>) -> Vec<String> {
 /// Committing is left open on purpose: validation settles the merge either way,
 /// and a session told not to commit would only be told wrong.
 ///
-/// Files the local model already settled are named too, and named as done. A
+/// Files the model already settled are named too, and named as done. A
 /// session that is not told about them re-resolves work that is already on
 /// disk; one that is told they are conflicted goes looking for markers that are
 /// no longer there.

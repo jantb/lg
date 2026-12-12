@@ -1,7 +1,6 @@
 //! The flat list of editable fields a category shows, and how a value is picked, stepped and committed.
 
 use super::*;
-use crate::llm::LlmProvider;
 
 /// What a field is chosen from.
 pub(super) struct Picker {
@@ -44,8 +43,8 @@ impl Picker {
 /// Where the Identity category writes the author: this checkout or every
 /// repository below a folder.
 pub(super) const IDENTITY_SCOPES: &[&str] = &["Repository", "Folder"];
-/// What a field may be picked from: local branches for a branch, the
-/// endpoint's models for the model, the programs on this machine for the
+/// What a field may be picked from: local branches for a branch, the models
+/// the claude CLI offers for the model, the programs on this machine for the
 /// editor and terminal, and the allowed words for a field that takes one of a
 /// few. Fields that take free text have none.
 pub(super) fn options(hub: &Settings, field: &Field) -> Option<Picker> {
@@ -53,14 +52,7 @@ pub(super) fn options(hub: &Settings, field: &Field) -> Option<Picker> {
         return Some(Picker::suggested(&hub.branches, "local branch"));
     }
     if names_model(hub, field) {
-        return Some(Picker::suggested(&hub.models, "model"));
-    }
-    let group = field.groups.first().map(String::as_str).unwrap_or_default();
-    Some(match (hub.current_category(), group, field.key.as_str()) {
-        (Category::Identity, _, "scope") => Picker::fixed(IDENTITY_SCOPES, "scope"),
-        (Category::Writing, _, "language") => Picker::fixed(preferences::LANGUAGES, "language"),
-        (Category::Models, _, "provider") => Picker::fixed(preferences::PROVIDERS, "provider"),
-        (Category::Models, "claude", "model") => Picker {
+        return Some(Picker {
             options: hub.claude_models.iter().map(|m| m.name.clone()).collect(),
             noun: "Claude model",
             fixed: false,
@@ -69,7 +61,12 @@ pub(super) fn options(hub: &Settings, field: &Field) -> Option<Picker> {
                 .iter()
                 .map(|m| (m.name.clone(), m.note.clone()))
                 .collect(),
-        },
+        });
+    }
+    let group = field.groups.first().map(String::as_str).unwrap_or_default();
+    Some(match (hub.current_category(), group, field.key.as_str()) {
+        (Category::Identity, _, "scope") => Picker::fixed(IDENTITY_SCOPES, "scope"),
+        (Category::Writing, _, "language") => Picker::fixed(preferences::LANGUAGES, "language"),
         (Category::Agents, _, "adapter") => Picker::fixed(preferences::ADAPTERS, "adapter"),
         (Category::Agents, _, "confinement") => {
             Picker::fixed(preferences::CONFINEMENTS, "confinement")
@@ -239,67 +236,9 @@ pub(super) fn flatten(value: &Value, path: &str, groups: &[String], out: &mut Ve
         }),
     }
 }
-/// The provider whose settings a Models field belongs to, by the word
-/// `provider` takes for it; `None` for the fields every provider shares.
-fn provider_of(path: &str) -> Option<LlmProvider> {
-    match path {
-        "/endpoint" | "/model" => Some(LlmProvider::Mtplx),
-        "/claude_model" => Some(LlmProvider::Claude),
-        _ => None,
-    }
-}
-/// Puts the Models fields under a heading per provider, after the shared
-/// ones, so the settings only one provider reads are seen to be that
-/// provider's. The paths stay as the file has them.
-fn group_by_provider(fields: &mut [Field]) {
-    for field in fields.iter_mut() {
-        let Some(provider) = provider_of(&field.path) else {
-            continue;
-        };
-        let group = provider.config_value().to_string();
-        if field.key == "claude_model" {
-            field.key = "model".into();
-        }
-        field.label = format!("{group} \u{b7} {}", humanize(&field.key));
-        field.groups = vec![group];
-    }
-    fields.sort_by_key(|f| provider_of(&f.path).map(|p| p as usize + 1).unwrap_or(0));
-}
-/// The provider `provider` names in the draft, if it is one.
-pub(super) fn chosen_provider(hub: &Settings) -> Option<LlmProvider> {
-    let word = hub.draft.get("provider")?.as_str()?;
-    LlmProvider::ALL
-        .into_iter()
-        .find(|p| p.config_value() == word)
-}
-/// Whether the field belongs to a provider other than the chosen one, and so
-/// is not read while that choice stands.
-pub(super) fn unused(hub: &Settings, field: &Field) -> bool {
-    hub.current_category() == Category::Models
-        && provider_of(&field.path).is_some_and(|p| chosen_provider(hub).is_some_and(|c| c != p))
-}
-/// What a provider heading in Models says after its name: what the
-/// provider is, and whether it is the one in use. `None` for any other
-/// heading.
-pub(super) fn provider_heading(hub: &Settings, label: &str) -> Option<(&'static str, bool)> {
-    if hub.current_category() != Category::Models {
-        return None;
-    }
-    let provider = LlmProvider::ALL
-        .into_iter()
-        .find(|p| p.config_value() == label)?;
-    let what = match provider {
-        LlmProvider::Mtplx => "an OpenAI-compatible chat endpoint",
-        LlmProvider::Claude => "the claude CLI",
-    };
-    Some((what, chosen_provider(hub).is_none_or(|c| c == provider)))
-}
 pub(super) fn fields(hub: &Settings) -> Vec<Field> {
     let mut fields = Vec::new();
     flatten(&hub.draft, "", &[], &mut fields);
-    if hub.current_category() == Category::Models {
-        group_by_provider(&mut fields);
-    }
     fields.retain(|f| {
         hub.query.is_empty()
             || format!("{} {}", f.label, display(&f.value))
@@ -373,19 +312,10 @@ pub(super) fn describe(category: Category, field: &Field) -> Option<&'static str
             "House rules the reviewer checks changes against."
         }
         (Category::Models, _, "enabled") => {
-            "Whether lg asks the model at all. Off, commit messages are typed by hand and conflicts and reviews are left alone; use it when no model server is running."
+            "Whether lg asks the model at all. Off, commit messages are typed by hand and conflicts and reviews are left alone; use it when the claude CLI is not available."
         }
-        (Category::Models, _, "provider") => {
-            "Who answers every AI request — commit messages, review assists, the review chat, guided reviews and conflict resolutions. local sends them to the chat endpoint under local; claude runs the claude CLI (tools off, your Claude Code login) with the settings under claude. Only the chosen provider's settings are read. Enter chooses from the list."
-        }
-        (Category::Models, "claude", "model") => {
-            "Model the claude CLI is asked for. Enter picks from the models the CLI offers; any other model id may be typed. Empty uses the Claude agent profile's model, or the CLI default."
-        }
-        (Category::Models, "local", "model") => {
-            "Model the chat endpoint is asked for. Enter picks from the models the endpoint serves; Ctrl-L opens the model modal with connectivity checks."
-        }
-        (Category::Models, "local", "endpoint") => {
-            "OpenAI-compatible chat completions URL the requests are sent to."
+        (Category::Models, _, "claude_model") => {
+            "Model the claude CLI (tools off, your Claude Code login) is asked for, for commit messages, review assists, the review chat, guided reviews and conflict resolutions. Enter picks from the models the CLI offers; any other model id may be typed. Empty uses the Claude agent profile's model, or the CLI default."
         }
         (Category::Agents, _, "name") => "How the agent is listed in the session picker.",
         (Category::Agents, _, "adapter") => {

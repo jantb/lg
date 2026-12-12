@@ -69,7 +69,7 @@ fn refs_fingerprint(common_dir: Option<&Path>) -> RefsFingerprint {
 }
 
 /// Every file a load reads, and when each last changed: the user's, each
-/// folder's, the checkout's, and the legacy settings and model files.
+/// folder's, the checkout's, and the legacy settings files.
 type FilesFingerprint = Vec<(PathBuf, Option<(std::time::SystemTime, u64)>)>;
 
 fn files_fingerprint(checkout: Option<&Checkout>) -> FilesFingerprint {
@@ -80,7 +80,6 @@ fn files_fingerprint(checkout: Option<&Checkout>) -> FilesFingerprint {
         files.push(c.worktree_file());
         files.extend(crate::settings::legacy_files(&c.root));
     }
-    files.extend(crate::llm::legacy_model_file());
     files
         .into_iter()
         .map(|path| {

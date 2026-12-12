@@ -446,17 +446,16 @@ impl AppState {
 
     /// Report a commit message the model could not write.
     ///
-    /// With no server listening — a first run, before one is set up — every
-    /// commit modal used to open on the same red connection error. Once the
-    /// server proves unreachable lg says what to do about it, once, and stops
-    /// asking on its own for the rest of the session.
+    /// With no `claude` CLI to run, every commit modal used to open on the
+    /// same red error. Once the model proves unreachable lg says what to do
+    /// about it, once, and stops asking on its own for the rest of the
+    /// session.
     pub fn report_generation_error(&mut self, error: String) {
         if crate::llm::error_means_unreachable(&error) {
             self.model_server_unreachable = true;
-            let endpoint = crate::llm::current_endpoint();
             self.set_status(
                 format!(
-                    "no model server at {endpoint} \u{2014} L to point lg at one, set models.provider to claude, or turn models.enabled off (, \u{2192} Models)\n{error}"
+                    "the claude CLI could not be started \u{2014} install it, or turn models.enabled off (, \u{2192} Models)\n{error}"
                 ),
                 true,
             );
@@ -488,26 +487,26 @@ mod tests {
 
     use super::*;
 
-    /// With no server running, every commit modal opened on the same red
-    /// connection error. Now the first says what to do and the rest do not
+    /// With no claude CLI to run, every commit modal opened on the same red
+    /// error. Now the first says what to do and the rest do not
     /// ask, until the user asks with Ctrl+R.
     #[test]
     fn an_unreachable_model_server_is_explained_once_and_not_asked_again() {
         let mut state = AppState::new();
         state.ai_assist = true;
         state.report_generation_error(
-            "model server at http://localhost:8000/v1/chat/completions unreachable: error sending request"
-                .to_string(),
+            "claude unreachable: No such file or directory (os error 2)".to_string(),
         );
 
         let status = state.status.as_ref().expect("a status");
         assert!(status.is_error);
         assert!(
-            status.text.starts_with("no model server at"),
+            status
+                .text
+                .starts_with("the claude CLI could not be started"),
             "{}",
             status.text
         );
-        assert!(!status.text.contains("mtplx"), "{}", status.text);
 
         state.open_commit_modal();
         assert!(
@@ -528,9 +527,7 @@ mod tests {
     fn a_refusal_from_a_reachable_server_keeps_generation_automatic() {
         let mut state = AppState::new();
         state.ai_assist = true;
-        state.report_generation_error(
-            "model server at http://localhost:8000 answered with an error: HTTP 413".to_string(),
-        );
+        state.report_generation_error("claude: prompt is too long".to_string());
 
         state.open_commit_modal();
 

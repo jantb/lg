@@ -127,9 +127,7 @@ fn describe_category(category: Category) -> &'static str {
         Category::Writing => {
             "How commit messages, pull request text and reviews are phrased and sized."
         }
-        Category::Models => {
-            "The language model lg talks to: a local chat endpoint or the claude CLI, whichever provider names."
-        }
+        Category::Models => "The language model lg talks to, through the claude CLI.",
         Category::Agents => {
             "The coding agents and shells a session can run, and how tightly each is confined."
         }
@@ -164,7 +162,7 @@ const BAD: Color = palette::BAD;
 /// Editors worth offering when one is found on PATH. `$VISUAL` and `$EDITOR`
 /// go in front of these, since they are what the person already chose.
 const KNOWN_EDITORS: &[&str] = &[
-    "code", "cursor", "zed", "windsurf", "subl", "idea", "nvim", "vim", "vi", "hx", "micro",
+    "olive", "code", "cursor", "zed", "windsurf", "subl", "nvim", "vim", "vi", "hx", "micro",
     "nano", "emacs", "kak",
 ];
 /// Shells worth offering for a terminal session; `$SHELL` goes in front.
@@ -202,9 +200,7 @@ pub struct Settings {
     editing_folder: bool,
     /// Local branch names, offered when a field names a branch.
     branches: Vec<String>,
-    /// The models the endpoint serves, offered when a field names a model.
-    models: Vec<String>,
-    /// The models the claude CLI offers, for the Claude provider's model.
+    /// The models the claude CLI offers, for the model field.
     claude_models: Vec<crate::llm::ClaudeModel>,
     /// Editors found on this machine, offered for the editor field.
     editors: Vec<String>,
@@ -247,7 +243,6 @@ impl Default for Settings {
             editing_folder: false,
             diagnostics: None,
             branches: Vec::new(),
-            models: Vec::new(),
             claude_models: Vec::new(),
             editors: Vec::new(),
             shells: Vec::new(),
@@ -331,10 +326,6 @@ pub fn open(state: &mut AppState, category: Category) {
         })
         .collect();
     state.settings_hub.branches = local_branches(state);
-    if crate::llm::available_models().is_empty() {
-        crate::llm::prime_models_async();
-    }
-    state.settings_hub.models = crate::llm::available_models();
     crate::llm::prime_claude_models_async();
     state.settings_hub.claude_models = crate::llm::claude_models();
     state.settings_hub.editors = programs_on_path(&["VISUAL", "EDITOR"], KNOWN_EDITORS);
@@ -391,7 +382,7 @@ fn names_branch(hub: &Settings, field: &Field) -> bool {
 }
 /// Whether the field names the model requests are sent to.
 fn names_model(hub: &Settings, field: &Field) -> bool {
-    hub.current_category() == Category::Models && field.path == "/model"
+    hub.current_category() == Category::Models && field.path == "/claude_model"
 }
 /// The programs named by `env` variables and found on PATH out of `known`,
 /// in that order, each once. What the editor and terminal fields offer: the

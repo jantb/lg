@@ -20,7 +20,7 @@ pub const SECTIONS: &[Section] = &[
             },
             Binding {
                 key: "H",
-                help: "GitHub: inbox, PRs, review, merge, clone",
+                help: "GitHub: inbox, issues, PRs, review, clone",
                 footer: Some(("H", "github/clone")),
             },
             Binding {
@@ -173,7 +173,7 @@ pub const SECTIONS: &[Section] = &[
             },
             Binding {
                 key: "o",
-                help: "Open file or project in IntelliJ/RustRover",
+                help: "Open file or project in Olive",
                 footer: Some(("o", "open IDE")),
             },
             Binding {
@@ -853,8 +853,8 @@ pub const SECTIONS: &[Section] = &[
             },
             Binding {
                 key: "l",
-                help: "Try the local model, then claude on the rest",
-                footer: Some(("l", "local")),
+                help: "Model settles each hunk, claude the rest",
+                footer: Some(("l", "model")),
             },
             Binding {
                 key: "c",
@@ -1682,7 +1682,7 @@ pub const SECTIONS: &[Section] = &[
             },
             Binding {
                 key: "Enter / v",
-                help: "Review a PR in its checkout; else browser",
+                help: "Review a PR in its checkout; read an issue",
                 footer: Some(("Enter", "review")),
             },
             Binding {
@@ -1707,6 +1707,59 @@ pub const SECTIONS: &[Section] = &[
             },
             Binding {
                 key: "Tab",
+                help: "Next tab: issues",
+                footer: Some(("Tab", "issues")),
+            },
+            Binding {
+                key: "Esc",
+                help: "Close",
+                footer: Some(("Esc", "close")),
+            },
+        ],
+        footer_meta: None,
+        footer_order: &[],
+    },
+    Section {
+        title: "GitHub issues",
+        pane: None,
+        bindings: &[
+            Binding {
+                key: "j/k",
+                help: "Move between issues",
+                footer: Some(("j/k", "select")),
+            },
+            Binding {
+                key: "c / Enter",
+                help: "Answer the issue, from your draft if any",
+                footer: Some(("c", "answer")),
+            },
+            Binding {
+                key: "X",
+                help: "Close the issue (asks), or reopen it",
+                footer: Some(("X", "close")),
+            },
+            Binding {
+                key: "o",
+                help: "Open the issue in the browser",
+                footer: Some(("o", "browser")),
+            },
+            Binding {
+                key: "s",
+                help: "Next filter: open, closed, all",
+                footer: Some(("s", "filter")),
+            },
+            Binding {
+                key: "r",
+                help: "Read the list again",
+                footer: Some(("r", "reload")),
+            },
+            Binding {
+                key: "Ctrl-d / Ctrl-u",
+                help: "Scroll the issue and its comments",
+                footer: Some(("Ctrl-d/u", "scroll")),
+            },
+            Binding {
+                key: "Tab",
                 help: "Next tab: pull requests",
                 footer: Some(("Tab", "pull requests")),
             },
@@ -1714,6 +1767,62 @@ pub const SECTIONS: &[Section] = &[
                 key: "Esc",
                 help: "Close",
                 footer: Some(("Esc", "close")),
+            },
+        ],
+        footer_meta: None,
+        footer_order: &[],
+    },
+    Section {
+        title: "GitHub issue answer",
+        pane: None,
+        bindings: &[
+            Binding {
+                key: "Ctrl-S",
+                help: "Send the answer as a comment on the issue",
+                footer: Some(("Ctrl-S", "send")),
+            },
+            Binding {
+                key: "Enter",
+                help: "A new line",
+                footer: Some(("Enter", "newline")),
+            },
+            Binding {
+                key: "PgUp / PgDn",
+                help: "Scroll the issue being answered",
+                footer: Some(("PgUp/PgDn", "scroll issue")),
+            },
+            Binding {
+                key: "\u{2190}/\u{2192} Home/End",
+                help: "Move the cursor",
+                footer: None,
+            },
+            Binding {
+                key: "Ctrl-U",
+                help: "Clear the answer",
+                footer: None,
+            },
+            Binding {
+                key: "Esc",
+                help: "Leave it as a draft",
+                footer: Some(("Esc", "keep as draft")),
+            },
+        ],
+        footer_meta: None,
+        footer_order: &[],
+    },
+    Section {
+        title: "GitHub issue close",
+        pane: None,
+        bindings: &[
+            Binding {
+                key: "y",
+                help: "Close the issue",
+                footer: Some(("y", "close")),
+            },
+            Binding {
+                key: "n / Esc",
+                help: "Keep it open",
+                footer: Some(("n/Esc", "keep it")),
             },
         ],
         footer_meta: None,
@@ -2354,6 +2463,34 @@ pub const MODAL_FOOTERS: &[ModalFooter] = &[
         prefix: "Inbox ",
         tone: Tone::Normal,
         order: &["j/k", "Enter / v", "o", "d", "D", "r", "Tab", "Esc"],
+    },
+    ModalFooter {
+        section: "GitHub issues",
+        prefix: "Issues ",
+        tone: Tone::Normal,
+        order: &[
+            "j/k",
+            "c / Enter",
+            "X",
+            "o",
+            "s",
+            "r",
+            "Ctrl-d / Ctrl-u",
+            "Tab",
+            "Esc",
+        ],
+    },
+    ModalFooter {
+        section: "GitHub issue answer",
+        prefix: "Answer ",
+        tone: Tone::Normal,
+        order: &["Ctrl-S", "Enter", "PgUp / PgDn", "Esc"],
+    },
+    ModalFooter {
+        section: "GitHub issue close",
+        prefix: "Close issue ",
+        tone: Tone::Danger,
+        order: &["y", "n / Esc"],
     },
     ModalFooter {
         section: "GitHub repositories",

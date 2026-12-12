@@ -274,14 +274,20 @@ fn clear_updates(state: &mut AppState) {
     state.set_status(format!("cleared {} updates", updates.len()), false);
 }
 
-/// Review the selected pull request in its checkout, or open anything else in
-/// the browser.
+/// Review the selected pull request in its checkout, show an issue of the
+/// checkout on screen among its issues, or open anything else in the browser.
 fn open(state: &mut AppState) {
     let inbox = &state.github.inbox;
     let Some(item) = inbox.selected() else {
         state.set_status("nothing in the inbox", false);
         return;
     };
+    if let Subject::Issue(number) = item.subject
+        && here(state, item)
+    {
+        super::issues::show(state, number);
+        return;
+    }
     let action = match (inbox.review_checkout(item), &item.subject) {
         (Some(dir), Subject::PullRequest(number)) => GitHubAction::ReviewInCheckout {
             dir: dir.clone(),
@@ -295,6 +301,13 @@ fn open(state: &mut AppState) {
         state.show_diff();
     }
     dispatch(state, action);
+}
+
+/// Whether `item` is in the repository of the checkout on screen, the one
+/// whose issues the issues tab lists.
+pub(super) fn here(state: &AppState, item: &InboxItem) -> bool {
+    let active = crate::git::active_repo();
+    active.is_some() && state.github.inbox.read.checkout(&item.repo) == active.as_ref()
 }
 
 /// Fetch pull request `number` in the checkout lg now points at, and open a

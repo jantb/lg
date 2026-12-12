@@ -195,32 +195,28 @@ fn author_modal_shows_error_when_terminal_is_too_small() {
 fn model_modal_picks_and_saves_model() {
     let mut app = lg::app::HeadlessApp::new(TestBackend::new(120, 32)).unwrap();
     app.state.llm_model = "test-model".into();
-    app.state.llm_provider = lg::llm::LlmProvider::Mtplx;
 
     app.render().unwrap();
     assert!(
-        buffer_text(&app).contains("llm mtplx/test-model"),
+        buffer_text(&app).contains("llm test-model"),
         "footer should show active model"
     );
 
     app.send_key(key(KeyCode::Char('L'))).unwrap();
     assert_eq!(app.state.modal, Modal::Model);
-    assert_eq!(app.state.llm_model_input, app.state.llm_model);
     // Opening the modal may kick off the history scan, which locks the rows
     // until it answers; this test is about editing them afterwards.
     app.state.settings_suggest_job = None;
-    app.state.llm_provider = lg::llm::LlmProvider::Mtplx;
-    app.state.llm_provider_idx = 0;
+    app.state.llm_model_choices = vec!["sonnet".into(), "opus".into()];
     app.state.llm_model_idx = 0;
-    app.state.llm_model_input = lg::config::LLM_MODEL_CHOICES[0].into();
+    app.state.llm_model_input = "sonnet".into();
 
-    // Enter opens the model row's list; Down wraps, so with a single configured
-    // choice it stays put. Enter confirms the pick without saving.
-    let next = lg::config::LLM_MODEL_CHOICES[1 % lg::config::LLM_MODEL_CHOICES.len()];
+    // Enter opens the model row's list; Down moves to the next model. Enter
+    // confirms the pick without saving.
     app.state.settings_field = lg::state::SettingsField::Model;
     panel::model::handle_key(&mut app.state, key(KeyCode::Enter)).unwrap();
     panel::model::handle_key(&mut app.state, key(KeyCode::Down)).unwrap();
-    assert_eq!(app.state.llm_model_input, next);
+    assert_eq!(app.state.llm_model_input, "opus");
     panel::model::handle_key(&mut app.state, key(KeyCode::Enter)).unwrap();
     assert_eq!(app.state.pending_action, None);
 
@@ -231,8 +227,7 @@ fn model_modal_picks_and_saves_model() {
     assert_eq!(
         app.state.pending_action,
         Some(PendingAction::SaveSettings {
-            model: next.into(),
-            provider: lg::llm::LlmProvider::Mtplx,
+            model: "opus".into(),
             pr_language: "Norwegian".into(),
             comment_style: "terse, imperative".into(),
         })

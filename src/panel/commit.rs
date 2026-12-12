@@ -173,7 +173,7 @@ pub fn render(state: &AppState, area: Rect, frame: &mut Frame) {
     let generating = state.generating();
     let hints = if generating {
         // What the model is doing, how long it has been at it, and how fast:
-        // a wait of a minute on a local model is bearable when the reader
+        // a wait of a minute on a model is bearable when the reader
         // can see it moving.
         let progress = crate::llm::progress()
             .map(|p| format!("  \u{b7} {p}"))

@@ -1,4 +1,4 @@
-//! Taking in what the local model made of the conflict, and calling claude in
+//! Taking in what the model made of the conflict, and calling claude in
 //! when it did not get there.
 
 use crate::state::ConflictResolveMsg;
@@ -23,10 +23,7 @@ impl App {
                     self.advance_conflict_resolve(&path);
                     self.state.conflict.resolved.insert(path.clone());
                     self.state.set_status(
-                        format!(
-                            "local model settled {} conflict(s) in {path}",
-                            verdicts.len()
-                        ),
+                        format!("model settled {} conflict(s) in {path}", verdicts.len()),
                         false,
                     );
                     self.state.conflict.model_notes.insert(path, verdicts);
@@ -74,7 +71,7 @@ impl App {
     fn finish_conflict_resolve(&mut self, resolved: Vec<String>, declined: Vec<(String, String)>) {
         let mut log = String::new();
         if !resolved.is_empty() {
-            log.push_str("Resolved by the local model (review before validating):\n");
+            log.push_str("Resolved by the model (review before validating):\n");
             for path in &resolved {
                 log.push_str(&format!("- {path}\n"));
             }
@@ -103,7 +100,7 @@ impl App {
             let count = resolved.len();
             self.state.set_status(
                 format!(
-                    "local model resolved {count} file(s) \u{2014} read them with o, then v to continue"
+                    "model resolved {count} file(s) \u{2014} read them with o, then v to continue"
                 ),
                 false,
             );
@@ -112,7 +109,7 @@ impl App {
 
         self.state.set_status(
             format!(
-                "{} file(s) were past the local model \u{2014} handing them to {}",
+                "{} file(s) were past the model \u{2014} handing them to {}",
                 declined.len(),
                 self.state.preferred_agent.label()
             ),
