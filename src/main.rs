@@ -1,3 +1,21 @@
+#[cfg(feature = "private-release")]
+mod update;
+
+#[cfg(not(feature = "private-release"))]
+mod update {
+    pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+    pub fn start() {}
+
+    pub fn check(_: bool) -> anyhow::Result<()> {
+        anyhow::bail!("This lg build has no private update link")
+    }
+}
+
+#[cfg(feature = "private-release")]
+#[used]
+static RELEASE: &str = concat!("melt-lg-release=", env!("LG_RELEASE_VERSION"));
+
 const USAGE: &str = "\
 lg — a terminal UI for git
 
@@ -5,6 +23,7 @@ Usage:
   lg              Start the interactive TUI in the current repository
   lg config ...   Show, edit, export or import scoped configuration
   lg sandbox ...  Run the bundled Terrarium sandbox tools
+  lg update       Check for and install a newer release
   lg --help       Show this message
   lg --version    Show the version
 ";
@@ -12,7 +31,11 @@ Usage:
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
-        None => lg::app::App::new()?.run(),
+        None => {
+            update::start();
+            lg::app::App::new()?.run()
+        }
+        Some("update") => update::check(true),
         Some("config") => lg::preferences_cli::run(&args[1..]),
         Some("sandbox") => terrarium::run_cli(
             std::iter::once(std::ffi::OsString::from("lg sandbox"))
@@ -23,7 +46,9 @@ fn main() -> anyhow::Result<()> {
             Ok(())
         }
         Some("-V" | "--version" | "version") => {
-            println!("lg {}", env!("CARGO_PKG_VERSION"));
+            #[cfg(feature = "private-release")]
+            std::hint::black_box(RELEASE);
+            println!("lg {}", update::VERSION);
             Ok(())
         }
         Some(other) => {

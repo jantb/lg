@@ -161,7 +161,7 @@ pub fn apply_hunk(op: HunkOp, shown: &ShownHunk) -> Result<String> {
         // index entry to apply that hunk to; staging it is adding the file.
         return match op {
             HunkOp::Stage => {
-                run(&["add", "--", path])?;
+                super::stage(path)?;
                 Ok(format!("staged new file {path}"))
             }
             _ => anyhow::bail!(
@@ -196,6 +196,7 @@ pub fn apply_hunk(op: HunkOp, shown: &ShownHunk) -> Result<String> {
 
 fn is_untracked(path: &str) -> Result<bool> {
     let out = run(&[
+        "--literal-pathspecs",
         "ls-files",
         "--others",
         "--exclude-standard",

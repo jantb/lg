@@ -9,7 +9,8 @@ use super::{git_command, git_command_in_dir, run};
 /// `git diff` as every diff lg parses is read: plain text with `a/` and `b/`
 /// prefixes, whatever colour, prefix or external diff tool the user set up for
 /// their own terminal. Hunk staging finds the file by those prefixes.
-pub(super) const PLAIN_DIFF: [&str; 5] = [
+pub(super) const PLAIN_DIFF: [&str; 6] = [
+    "--literal-pathspecs",
     "diff",
     "--no-color",
     "--no-ext-diff",
@@ -30,7 +31,9 @@ pub fn staged_diff() -> Result<String> {
 
 pub fn repo_root() -> Result<String> {
     let out = run(&["rev-parse", "--show-toplevel"])?;
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .trim_end_matches('\n')
+        .to_string())
 }
 
 /// The checkout `dir` belongs to, or `None` when it belongs to none. Asked
@@ -38,7 +41,9 @@ pub fn repo_root() -> Result<String> {
 /// repository has been picked to run git in.
 pub fn repo_root_at(dir: &Path) -> Option<String> {
     let out = super::run_in_dir(dir, &["rev-parse", "--show-toplevel"]).ok()?;
-    let root = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let root = String::from_utf8_lossy(&out.stdout)
+        .trim_end_matches('\n')
+        .to_string();
     (!root.is_empty()).then_some(root)
 }
 
@@ -181,6 +186,7 @@ pub(super) fn push_added_file_diffs(
 
 pub(super) fn untracked_paths(pathspec: &str) -> Result<Vec<String>> {
     let out = run(&[
+        "--literal-pathspecs",
         "ls-files",
         "--others",
         "--exclude-standard",

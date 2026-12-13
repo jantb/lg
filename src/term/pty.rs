@@ -111,13 +111,18 @@ impl PtyProcess {
         if size == self.size {
             return;
         }
-        let _ = self.master.resize(PtySize {
-            rows: size.0,
-            cols: size.1,
-            pixel_width: 0,
-            pixel_height: 0,
-        });
-        self.size = size;
+        if self
+            .master
+            .resize(PtySize {
+                rows: size.0,
+                cols: size.1,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .is_ok()
+        {
+            self.size = size;
+        }
     }
 
     pub fn size(&self) -> (u16, u16) {
@@ -182,6 +187,7 @@ fn pump_output(
                     listening = tx.send(PtyMsg::Output(buffer[..read].to_vec())).is_ok();
                 }
             }
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
             // A closed pty reads as an error on some platforms rather than as
             // end of file; either way there is nothing more to read.
             Err(_) => break,

@@ -410,3 +410,39 @@ fn a_worktree_rename_lists_only_the_new_path() {
     assert_eq!(unstaged, ["new.txt"]);
     assert!(staged.is_empty(), "{staged:?}");
 }
+
+#[test]
+fn file_actions_treat_wildcards_as_literal_names() {
+    let dir = init_repo();
+    let _cwd = CwdGuard::new(dir.path());
+    fs::write("*.txt", "selected\n").unwrap();
+    fs::write("other.txt", "unrelated\n").unwrap();
+    assert!(!lg::git::file_diff("*.txt").unwrap().contains("unrelated"));
+    lg::git::stage("*.txt").unwrap();
+    assert_eq!(lg::git::status_porcelain().unwrap().1, ["*.txt"]);
+    lg::git::stage_all().unwrap();
+    lg::git::unstage("*.txt").unwrap();
+    assert_eq!(lg::git::status_porcelain().unwrap().1, ["other.txt"]);
+    lg::git::unstage_all().unwrap();
+    assert!(lg::git::status_porcelain().unwrap().1.is_empty());
+    assert!(lg::git::rollback_worktree_path(".").is_err());
+    lg::git::stage("*.txt").unwrap();
+    fs::write("*.txt", "edited again\n").unwrap();
+    lg::git::rollback_worktree_path("*.txt").unwrap();
+    assert!(lg::git::status_porcelain().unwrap().1.is_empty());
+    assert!(!Path::new("*.txt").exists());
+    assert_eq!(fs::read_to_string("other.txt").unwrap(), "unrelated\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn delete_rejects_a_replaced_parent_but_can_remove_the_link() {
+    let dir = init_repo();
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(outside.path().join("keep"), "safe").unwrap();
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("folder")).unwrap();
+    let _cwd = CwdGuard::new(dir.path());
+    assert!(lg::git::delete_worktree_path("folder/keep", false).is_err());
+    lg::git::delete_worktree_path("folder", false).unwrap();
+    assert!(outside.path().join("keep").exists());
+}

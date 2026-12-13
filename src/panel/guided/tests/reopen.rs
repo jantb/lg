@@ -11,20 +11,26 @@ use super::*;
 const FOUND: &str = "the cache is never cleared, so a renamed entry is served stale.";
 
 /// `walk_with_findings` saved as `branch`, with a.rs read afresh and saved.
-fn read_and_saved(branch: &str) -> AppState {
+fn read_and_saved(branch: &str) -> (tempfile::TempDir, AppState) {
+    let dir = tempfile::tempdir().unwrap();
     let mut state = walk_with_findings_saved_as(branch);
+    let guided = state.guided.as_mut().unwrap();
+    guided.progress_path = Some(crate::git::guided::progress_path_in(
+        dir.path(),
+        &guided.source.progress_key(),
+    ));
     answer(
         &mut state,
         1,
         &format!("Summary: Renames a line.\nL2 issue: {FOUND}\nVerdict: issue"),
     );
-    state
+    (dir, state)
 }
 
 /// The walk `state` has, opened again from what it saved, on a change of `steps`.
-fn reopened(state: &AppState, steps: Vec<GuidedFile>) -> AppState {
+fn reopened(dir: &tempfile::TempDir, state: &AppState, steps: Vec<GuidedFile>) -> AppState {
     let guided = state.guided.as_deref().unwrap();
-    let mut again = Guided::new(guided.source.clone());
+    let mut again = Guided::in_repository(guided.source.clone(), Some(dir.path().to_owned()));
     let loaded = Loaded {
         source: guided.source.clone(),
         steps,
@@ -41,10 +47,10 @@ fn reopened(state: &AppState, steps: Vec<GuidedFile>) -> AppState {
 
 #[test]
 fn a_review_opened_again_shows_the_same_findings_without_asking_the_model() {
-    let state = read_and_saved("guided-test-reopen-same");
+    let (dir, state) = read_and_saved("guided-test-reopen-same");
     let steps = state.guided.as_ref().unwrap().steps.clone();
 
-    let state = reopened(&state, steps);
+    let state = reopened(&dir, &state, steps);
 
     let guided = state.guided.as_deref().unwrap();
     assert!(guided.is_read(&guided.steps[0]));
@@ -61,7 +67,7 @@ fn a_review_opened_again_shows_the_same_findings_without_asking_the_model() {
 
 #[test]
 fn a_review_opened_again_after_a_file_changed_asks_only_what_became_of_its_findings() {
-    let state = read_and_saved("guided-test-reopen-changed");
+    let (dir, state) = read_and_saved("guided-test-reopen-changed");
     let mut steps = state.guided.as_ref().unwrap().steps.clone();
     let line = steps[0]
         .lines
@@ -70,7 +76,7 @@ fn a_review_opened_again_after_a_file_changed_asks_only_what_became_of_its_findi
         .unwrap();
     steps[0].lines[line].text = "+fixed two".into();
 
-    let mut state = reopened(&state, steps);
+    let mut state = reopened(&dir, &state, steps);
     assert!(
         file_context(state.guided.as_deref().unwrap(), 1).contains(FOUND),
         "the read of a.rs is set against what was found before"
@@ -94,12 +100,12 @@ fn a_review_opened_again_after_a_file_changed_asks_only_what_became_of_its_findi
 #[test]
 fn a_review_reset_opens_again_with_nothing_read() {
     use ratatui::crossterm::event::KeyCode::Char;
-    let mut state = read_and_saved("guided-test-reopen-reset");
+    let (dir, mut state) = read_and_saved("guided-test-reopen-reset");
     let steps = state.guided.as_ref().unwrap().steps.clone();
 
     press(&mut state, Char('X'));
     press(&mut state, Char('X'));
-    let state = reopened(&state, steps);
+    let state = reopened(&dir, &state, steps);
 
     let guided = state.guided.as_deref().unwrap();
     assert!(!guided.is_read(&guided.steps[0]));
