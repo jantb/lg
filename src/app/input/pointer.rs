@@ -207,6 +207,10 @@ pub(super) fn dispatch_mouse<H: AppHost>(host: &mut H, m: MouseEvent) -> Result<
             let state = host.state_mut();
             state.column_drag_active = false;
             state.row_drag_active = None;
+            if let Some(id) = state.session_view() {
+                let screen = rects.main.inner(ratatui::layout::Margin::new(1, 1));
+                panel::pointer::follow_session_link(state, id, screen, &m);
+            }
             state.selection = state.selection.take().and_then(ui::TextSelection::release);
             return Ok(());
         }

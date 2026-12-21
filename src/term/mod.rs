@@ -2,6 +2,7 @@
 
 pub(crate) mod graphics;
 mod keys;
+mod links;
 mod mouse;
 mod pty;
 mod screen;

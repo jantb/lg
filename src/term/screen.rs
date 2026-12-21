@@ -11,13 +11,21 @@ use ratatui::style::{Color, Modifier, Style};
 /// Paint `screen` into `area`. Cells beyond the screen's own size are cleared,
 /// so a shrinking program never leaves its old output behind.
 pub fn render_screen(screen: &vt100::Screen, area: Rect, buf: &mut Buffer) {
-    render_with_graphics(screen, area, buf, &super::Graphics::default());
+    render_with_graphics(
+        screen,
+        area,
+        buf,
+        &super::Graphics::default(),
+        &super::links::Links::default(),
+    );
 }
+
 pub(crate) fn render_with_graphics(
     screen: &vt100::Screen,
     area: Rect,
     buf: &mut Buffer,
     graphics: &super::Graphics,
+    links: &super::links::Links,
 ) {
     let (screen_rows, screen_cols) = screen.size();
     for row in 0..area.height {
@@ -53,6 +61,9 @@ pub(crate) fn render_with_graphics(
                 target.set_symbol(" ");
             }
             target.set_style(cell_style(cell));
+            if links.target(cell).is_some() {
+                target.set_fg(Color::Rgb(145, 188, 255));
+            }
         }
     }
 }

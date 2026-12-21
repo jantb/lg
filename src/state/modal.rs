@@ -386,6 +386,7 @@ pub enum PendingAction {
     OpenProject,
     OpenProjectAt(String),
     OpenFile(String),
+    OpenSessionLink(String),
     /// Open a file in the IDE at a given line.
     OpenFileAt {
         path: String,

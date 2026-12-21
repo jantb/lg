@@ -203,6 +203,11 @@ fn chat_mouse(state: &mut AppState, side: ratatui::layout::Rect, m: &MouseEvent)
         .guided
         .as_deref()
         .and_then(|guided| draw::chat_screen_area(guided, side, mode));
+    if let Some(screen) = screen
+        && pointer::follow_session_link(state, id, screen, m)
+    {
+        return true;
+    }
     let over = screen.filter(|area| pointer::inside(*area, m.column, m.row));
     let Some(guided) = state.guided.as_mut() else {
         return false;

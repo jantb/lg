@@ -564,3 +564,50 @@ fn the_wheel_moves_the_scrollback_of_a_program_that_did_not_ask() {
     app.render().unwrap();
     assert_eq!(live, session_contents(&app), "and back down again");
 }
+
+#[test]
+fn a_codex_link_opens_on_click_but_a_drag_copies_its_label() {
+    let mut app = lg::app::HeadlessApp::new(TestBackend::new(110, 25)).unwrap();
+    session_of(
+        &mut app,
+        r"printf '\033]8;;file:///private/tmp/tree%%20preview.png\033\\\033[4;34mOpen the full-resolution render\033[0m\033]8;;\033\\ end'; read line",
+        "/tmp/a",
+        SessionKind::Codex,
+    );
+    app.state.session_capture = true;
+    assert!(wait_for(&mut app, "render end").contains("Open the full-resolution render end"));
+    app.render().unwrap();
+    let pane = lg::ui::split_layout_with_sizes(
+        Rect::new(0, 0, 110, 25),
+        app.state.environments_visible(),
+        app.state.left_column_width,
+        app.state.left_panel_heights,
+    )
+    .main;
+    let at = |kind, x: u16| MouseEvent {
+        kind,
+        column: pane.x + 1 + x,
+        row: pane.y + 1,
+        modifiers: KeyModifiers::NONE,
+    };
+    let down = MouseEventKind::Down(MouseButton::Left);
+    let up = MouseEventKind::Up(MouseButton::Left);
+    for x in [0, 8, 30] {
+        app.send_mouse(at(down, x)).unwrap();
+        assert!(app.state.pending_action.is_none());
+        app.send_mouse(at(up, x)).unwrap();
+        assert!(
+            matches!(app.state.pending_action.take(),Some(PendingAction::OpenSessionLink(s)) if s=="file:///private/tmp/tree%20preview.png")
+        );
+    }
+    app.send_mouse(at(down, 33)).unwrap();
+    app.send_mouse(at(up, 33)).unwrap();
+    assert!(app.state.pending_action.is_none());
+    app.send_mouse(at(down, 0)).unwrap();
+    app.send_mouse(at(MouseEventKind::Drag(MouseButton::Left), 3))
+        .unwrap();
+    app.send_mouse(at(up, 3)).unwrap();
+    assert!(
+        matches!(app.state.pending_action.take(),Some(PendingAction::CopyToClipboard{text,..}) if text=="Open")
+    );
+}

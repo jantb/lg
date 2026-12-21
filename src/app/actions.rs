@@ -229,6 +229,7 @@ impl App {
             PendingAction::OpenProjectAt(path) => {
                 self.report_open(crate::git::open_project_path_in_ide(&PathBuf::from(path)))
             }
+            PendingAction::OpenSessionLink(target) => self.report_open(open_session_link(&target)),
             PendingAction::OpenFile(path) => self.report_open(crate::git::open_file_in_ide(&path)),
             PendingAction::OpenFileAt { path, line } => {
                 self.report_open(crate::git::open_file_in_ide_at(&path, line))
@@ -331,6 +332,53 @@ impl App {
             app.state.set_status(status, false)
         });
     }
+}
+
+/// Treat PTY output as untrusted. Only web URLs and local, non-executable
+/// documents are eligible for the system viewer, never arbitrary app schemes.
+fn session_destination(target: &str) -> Result<String> {
+    let url = if Path::new(target).is_absolute() {
+        url::Url::from_file_path(target).map_err(|_| anyhow::anyhow!("invalid file link"))?
+    } else {
+        url::Url::parse(target).context("invalid terminal link")?
+    };
+    match url.scheme() {
+        "http" | "https" => Ok(url.into()),
+        "file" => {
+            let path = url
+                .to_file_path()
+                .map_err(|_| anyhow::anyhow!("expected a local file link"))?;
+            let path = path
+                .canonicalize()
+                .with_context(|| format!("cannot find {}", path.display()))?;
+            let ext = path
+                .extension()
+                .and_then(|s| s.to_str())
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            const DOCUMENTS: &[&str] = &[
+                "png", "jpg", "jpeg", "webp", "gif", "bmp", "tiff", "tif", "heic", "avif", "pdf",
+                "txt", "md",
+            ];
+            anyhow::ensure!(
+                path.is_file() && DOCUMENTS.contains(&ext.as_str()),
+                "unsupported terminal file link"
+            );
+            Ok(path.to_string_lossy().into_owned())
+        }
+        _ => anyhow::bail!("unsupported terminal link scheme"),
+    }
+}
+
+fn open_session_link(target: &str) -> Result<String> {
+    let destination = session_destination(target)?;
+    #[cfg(not(windows))]
+    crate::github::open_in_browser(&destination)?;
+    #[cfg(windows)]
+    Command::new("rundll32.exe")
+        .args(["url.dll,FileProtocolHandler", &destination])
+        .spawn()?;
+    Ok(format!("opened {destination}"))
 }
 
 /// The model.
@@ -818,5 +866,28 @@ fn copy_with_command(program: &str, args: &[&str], text: &str) -> Result<()> {
         anyhow::bail!("{program} exited with {}", output.status)
     } else {
         anyhow::bail!("{program} exited with {}: {message}", output.status)
+    }
+}
+
+#[cfg(test)]
+mod link_tests {
+    use super::session_destination;
+
+    #[test]
+    fn session_links_decode_local_images_and_reject_commands() {
+        let dir = tempfile::tempdir().unwrap();
+        let image = dir.path().join("tree & grass #1.png");
+        std::fs::write(&image, b"test").unwrap();
+        let url = url::Url::from_file_path(&image).unwrap();
+        assert_eq!(
+            session_destination(url.as_str()).unwrap(),
+            image.canonicalize().unwrap().to_str().unwrap()
+        );
+        assert!(session_destination("https://example.org/preview").is_ok());
+        assert!(session_destination("file://remote/tmp/img.png").is_err());
+        assert!(session_destination("javascript:alert(1)").is_err());
+        let command = dir.path().join("test.command");
+        std::fs::write(&command, b"test").unwrap();
+        assert!(session_destination(command.to_str().unwrap()).is_err());
     }
 }

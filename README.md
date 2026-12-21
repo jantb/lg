@@ -97,7 +97,8 @@ agents safely.
   sent directly as PNG, RGB or RGBA. Kitty and Ghostty get native images.
   Other terminals get a color block preview. In a shell session, try
   `kitten icat --transfer-mode=stream image.png`. File and shared-memory
-  transfers are disabled.
+  transfers are disabled. Click a terminal hyperlink to open a web page,
+  local image, PDF or text document. Drag across its label to copy text.
 - **Sandboxing.** Agents and dev tools can run inside a macOS Seatbelt profile
   with a filtering network proxy, via `lg sandbox ...`.
 - **Scoped configuration.** Settings live at user, repository or worktree scope

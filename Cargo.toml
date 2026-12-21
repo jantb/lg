@@ -21,6 +21,7 @@ tempfile   = "3"
 # Embedded terminal sessions: a PTY to run claude in, and a VT parser to draw it.
 portable-pty = "0.9"
 vt100      = "0.16"
+url = "2.5"
 base64 = "0.22"
 flate2 = "1"
 image = { version = "0.25", default-features = false, features = ["png"] }

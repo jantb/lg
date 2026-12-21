@@ -234,7 +234,24 @@ impl Session {
 
     /// Draw the session, including any inline graphics, inside the pane.
     pub fn render(&self, area: ratatui::layout::Rect, buf: &mut ratatui::buffer::Buffer) {
-        crate::term::render_with_graphics(self.screen(), area, buf, &self.graphics);
+        crate::term::render_with_graphics(
+            self.screen(),
+            area,
+            buf,
+            &self.graphics,
+            &self.parser.callbacks().links,
+        );
+    }
+
+    pub(crate) fn link_at(&self, row: u16, col: u16) -> Option<&str> {
+        let screen = self.screen();
+        let cell = screen.cell(row, col)?;
+        let cell = if cell.is_wide_continuation() {
+            screen.cell(row, col.checked_sub(1)?)?
+        } else {
+            cell
+        };
+        self.parser.callbacks().links.target(cell)
     }
 
     pub fn is_running(&self) -> bool {

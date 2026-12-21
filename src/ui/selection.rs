@@ -48,6 +48,10 @@ impl TextSelection {
         })
     }
 
+    pub(crate) fn clicked(&self, area: Rect, at: Position) -> bool {
+        self.dragging && self.area == area && self.anchor == at && self.head == at
+    }
+
     /// Follow the pointer, staying inside the pane.
     pub fn extend(&mut self, column: u16, row: u16) {
         self.head = clamp(self.area, column, row);

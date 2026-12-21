@@ -157,6 +157,7 @@ impl AppState {
                 Some(PendingAction::OpenProject | PendingAction::OpenProjectAt(_)) => {
                     Some("opening project")
                 }
+                Some(PendingAction::OpenSessionLink(_)) => Some("opening link"),
                 Some(PendingAction::OpenFile(_) | PendingAction::OpenFileAt { .. }) => {
                     Some("opening file")
                 }

@@ -15,7 +15,10 @@ const MAX_PACKET: usize = 8192;
 // Graphics clients often bracket a probe with a primary device attributes
 // request, and wait for its response before deciding which protocol to use.
 #[derive(Default)]
-pub(crate) struct Queries(Vec<u8>);
+pub(crate) struct Queries {
+    replies: Vec<u8>,
+    pub(crate) links: super::links::Links,
+}
 pub(crate) type Parser = vt100::Parser<Queries>;
 
 pub(crate) fn parser(rows: u16, cols: u16, history: usize) -> Parser {
@@ -23,6 +26,10 @@ pub(crate) fn parser(rows: u16, cols: u16, history: usize) -> Parser {
 }
 
 impl vt100::Callbacks for Queries {
+    fn unhandled_osc(&mut self, _: &mut vt100::Screen, params: &[&[u8]]) {
+        self.links.osc(params);
+    }
+
     fn unhandled_csi(
         &mut self,
         screen: &mut vt100::Screen,
@@ -31,15 +38,15 @@ impl vt100::Callbacks for Queries {
         params: &[&[u16]],
         command: char,
     ) {
-        if prefix.is_some() || self.0.len() >= 1024 {
+        if prefix.is_some() || self.replies.len() >= 1024 {
             return;
         }
         match (command, params) {
-            ('c', [] | [[0]]) => self.0.extend_from_slice(b"\x1b[?1;2c"),
+            ('c', [] | [[0]]) => self.replies.extend_from_slice(b"\x1b[?1;2c"),
             ('t', [[14]]) => {
                 let (rows, cols) = screen.size();
                 let (w, h) = super::pty::cell_pixels();
-                self.0.extend_from_slice(
+                self.replies.extend_from_slice(
                     format!(
                         "\x1b[4;{};{}t",
                         rows.saturating_mul(h),
@@ -50,7 +57,7 @@ impl vt100::Callbacks for Queries {
             }
             ('t', [[16]]) => {
                 let (w, h) = super::pty::cell_pixels();
-                self.0
+                self.replies
                     .extend_from_slice(format!("\x1b[6;{h};{w}t").as_bytes());
             }
             _ => (),
@@ -207,7 +214,7 @@ impl Graphics {
                     bytes = rest;
                     continue;
                 }
-                parser.process(b"\x1b");
+                super::links::escape(parser);
             }
             if byte == 27 {
                 self.escape = true;
@@ -222,8 +229,8 @@ impl Graphics {
                 bytes = rest;
             } else {
                 let end = bytes.iter().position(|b| *b == 27).unwrap_or(bytes.len());
-                parser.process(&bytes[..end]);
-                let responses = &mut parser.callbacks_mut().0;
+                super::links::text(parser, &bytes[..end]);
+                let responses = &mut parser.callbacks_mut().replies;
                 if !responses.is_empty() {
                     reply(responses);
                     responses.clear();

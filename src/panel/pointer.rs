@@ -25,6 +25,35 @@ pub(crate) fn left_click(m: &MouseEvent) -> bool {
     matches!(m.kind, MouseEventKind::Down(MouseButton::Left))
 }
 
+/// A press on a session can still turn into a drag to copy its label.
+/// Follow the target only when released in the same cell.
+pub(crate) fn follow_session_link(
+    state: &mut crate::state::AppState,
+    id: crate::session::SessionId,
+    screen: Rect,
+    m: &MouseEvent,
+) -> bool {
+    let at = ratatui::layout::Position::new(m.column, m.row);
+    if !matches!(m.kind, MouseEventKind::Up(MouseButton::Left))
+        || !screen.contains(at)
+        || !state.selection.is_some_and(|s| s.clicked(screen, at))
+        || state.pending_action.is_some()
+    {
+        return false;
+    }
+    let Some(session) = state.sessions.get(id) else {
+        return false;
+    };
+    let Some(target) = session.link_at(m.row - screen.y, m.column - screen.x) else {
+        return false;
+    };
+    state.pending_action = Some(crate::state::PendingAction::OpenSessionLink(
+        target.to_owned(),
+    ));
+    state.selection = None;
+    true
+}
+
 /// The entry of a list drawn in `list` from entry `first` down that the click
 /// at (`column`, `row`) landed on, if it landed on one of its `len` entries.
 pub(crate) fn list_row(
