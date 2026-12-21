@@ -344,6 +344,25 @@ impl Session {
         true
     }
 
+    /// A click in history must never operate on the live screen beneath it.
+    pub(crate) fn send_click(&mut self, column: u16, row: u16) -> bool {
+        let screen = self.screen();
+        let (rows, cols) = screen.size();
+        if screen.scrollback() != 0 || row >= rows || column >= cols {
+            return false;
+        }
+        let Some(bytes) = crate::term::encode_click(
+            column + 1,
+            row + 1,
+            screen.mouse_protocol_mode(),
+            screen.mouse_protocol_encoding(),
+        ) else {
+            return false;
+        };
+        self.send(&bytes);
+        true
+    }
+
     /// Hand one wheel notch to the program at a cell of its own screen, for
     /// programs that asked to be told about the mouse. Returns whether it was
     /// sent; when it was not, the wheel is lg's to act on.

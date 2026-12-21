@@ -1,4 +1,4 @@
-//! Telling a program about the wheel.
+//! Telling a program about clicks and the wheel.
 //!
 //! A program that asks to be told about the mouse expects to handle the wheel
 //! itself, and one drawing on the alternate screen has no scrollback for lg to
@@ -28,10 +28,43 @@ pub fn encode_wheel(
         return None;
     }
     let button = if up { WHEEL_UP } else { WHEEL_DOWN };
+    Some(report(button, false, column, row, encoding))
+}
+
+/// Wait until the selection resolves to a click before sending either event.
+/// X10 asks only for the press. SGR identifies release by its final byte,
+/// while older encodings use button 3.
+pub(crate) fn encode_click(
+    column: u16,
+    row: u16,
+    mode: MouseProtocolMode,
+    encoding: MouseProtocolEncoding,
+) -> Option<Vec<u8>> {
+    if mode == MouseProtocolMode::None {
+        return None;
+    }
+    let mut click = report(0, false, column, row, encoding);
+    if mode != MouseProtocolMode::Press {
+        click.extend(report(0, true, column, row, encoding));
+    }
+    Some(click)
+}
+
+fn report(
+    button: u8,
+    release: bool,
+    column: u16,
+    row: u16,
+    encoding: MouseProtocolEncoding,
+) -> Vec<u8> {
     let column = column.max(1);
     let row = row.max(1);
-    Some(match encoding {
-        MouseProtocolEncoding::Sgr => format!("\x1b[<{button};{column};{row}M").into_bytes(),
+    if encoding == MouseProtocolEncoding::Sgr {
+        let end = if release { 'm' } else { 'M' };
+        return format!("\x1b[<{button};{column};{row}{end}").into_bytes();
+    }
+    let button = if release { 3 } else { button };
+    match encoding {
         MouseProtocolEncoding::Utf8 => {
             let mut report = String::from("\x1b[M");
             for field in [u16::from(button), column, row] {
@@ -49,7 +82,7 @@ pub fn encode_wheel(
             offset_byte(column),
             offset_byte(row),
         ],
-    })
+    }
 }
 
 fn offset_byte(value: u16) -> u8 {
@@ -68,6 +101,25 @@ fn utf8_field(value: u16) -> char {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn click_reports_follow_the_requested_mouse_mode() {
+        use MouseProtocolEncoding::{Sgr, Utf8};
+        use MouseProtocolMode::*;
+        assert_eq!(encode_click(6, 9, None, Sgr), Option::None);
+        assert_eq!(
+            encode_click(6, 9, Press, MouseProtocolEncoding::Default).unwrap(),
+            b"\x1b[M &)"
+        );
+        assert_eq!(
+            encode_click(6, 9, PressRelease, Utf8).unwrap(),
+            b"\x1b[M &)\x1b[M#&)"
+        );
+        assert_eq!(
+            encode_click(6, 9, AnyMotion, Sgr).unwrap(),
+            b"\x1b[<0;6;9M\x1b[<0;6;9m"
+        );
+    }
 
     #[test]
     fn a_program_that_never_asked_gets_nothing() {

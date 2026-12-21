@@ -611,3 +611,45 @@ fn a_codex_link_opens_on_click_but_a_drag_copies_its_label() {
         matches!(app.state.pending_action.take(),Some(PendingAction::CopyToClipboard{text,..}) if text=="Open")
     );
 }
+
+#[test]
+fn codex_receives_a_local_file_click_without_an_osc8_target() {
+    let mut app = lg::app::HeadlessApp::new(TestBackend::new(140, 42)).unwrap();
+    // Codex handles local files in its own preview. Only web links carry OSC 8.
+    session_of(
+        &mut app,
+        r"stty raw -echo; printf '\033[?1049h\033[?1000h\033[?1002h\033[?1003h\033[?1006h\033[9;3H\033[4m\033[38;2;137;180;250;49mOpen the full-resolution render\033[0m\r\n'; cat -v",
+        "/tmp/a",
+        SessionKind::Codex,
+    );
+    app.state.session_capture = true;
+    assert!(wait_for(&mut app, "full-resolution").contains("full-resolution"));
+    app.render().unwrap();
+    let pane = lg::ui::split_layout_with_sizes(
+        Rect::new(0, 0, 140, 42),
+        app.state.environments_visible(),
+        app.state.left_column_width,
+        app.state.left_panel_heights,
+    )
+    .main;
+    let at = |kind, x: u16| MouseEvent {
+        kind,
+        column: pane.x + x,
+        row: pane.y + 9,
+        modifiers: KeyModifiers::NONE,
+    };
+    let down = MouseEventKind::Down(MouseButton::Left);
+    let up = MouseEventKind::Up(MouseButton::Left);
+    app.send_mouse(at(down, 3)).unwrap();
+    app.send_mouse(at(MouseEventKind::Drag(MouseButton::Left), 6))
+        .unwrap();
+    app.send_mouse(at(up, 6)).unwrap();
+    assert!(
+        matches!(app.state.pending_action.take(),Some(PendingAction::CopyToClipboard{text,..}) if text=="Open")
+    );
+    app.send_mouse(at(down, 6)).unwrap();
+    app.send_mouse(at(up, 6)).unwrap();
+    let echoed = wait_for(&mut app, "[<0;6;9m");
+    assert!(echoed.contains("^[[<0;6;9M^[[<0;6;9m"), "{echoed:?}");
+    assert!(!echoed.contains("[<0;3;9"));
+}

@@ -53,7 +53,7 @@ pub(in crate::panel::github) fn handle_mouse(state: &mut AppState, area: Rect, m
         // A drag let go is copied; a plain click selects nothing.
         MouseEventKind::Up(MouseButton::Left) => {
             if let (Some(id), Some(screen)) = (session, panes.chat.map(chat_screen)) {
-                crate::panel::pointer::follow_session_link(state, id, screen, m);
+                crate::panel::pointer::session_click(state, id, screen, m);
             }
             state.selection = state
                 .selection

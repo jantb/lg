@@ -26,8 +26,9 @@ pub(crate) fn left_click(m: &MouseEvent) -> bool {
 }
 
 /// A press on a session can still turn into a drag to copy its label.
-/// Follow the target only when released in the same cell.
-pub(crate) fn follow_session_link(
+/// Wait for release in the same cell. OSC 8 links have an explicit target.
+/// Programs such as Codex keep other link targets in their own UI.
+pub(crate) fn session_click(
     state: &mut crate::state::AppState,
     id: crate::session::SessionId,
     screen: Rect,
@@ -41,15 +42,17 @@ pub(crate) fn follow_session_link(
     {
         return false;
     }
-    let Some(session) = state.sessions.get(id) else {
+    let Some(session) = state.sessions.get_mut(id) else {
         return false;
     };
-    let Some(target) = session.link_at(m.row - screen.y, m.column - screen.x) else {
+    let (column, row) = (m.column - screen.x, m.row - screen.y);
+    if let Some(target) = session.link_at(row, column) {
+        state.pending_action = Some(crate::state::PendingAction::OpenSessionLink(
+            target.to_owned(),
+        ));
+    } else if !session.send_click(column, row) {
         return false;
-    };
-    state.pending_action = Some(crate::state::PendingAction::OpenSessionLink(
-        target.to_owned(),
-    ));
+    }
     state.selection = None;
     true
 }

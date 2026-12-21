@@ -98,7 +98,9 @@ agents safely.
   Other terminals get a color block preview. In a shell session, try
   `kitten icat --transfer-mode=stream image.png`. File and shared-memory
   transfers are disabled. Click a terminal hyperlink to open a web page,
-  local image, PDF or text document. Drag across its label to copy text.
+  local image, PDF or text document. Programs that request mouse input
+  also receive plain clicks, so Codex can open its own file preview.
+  Drag across a label to copy text.
 - **Sandboxing.** Agents and dev tools can run inside a macOS Seatbelt profile
   with a filtering network proxy, via `lg sandbox ...`.
 - **Scoped configuration.** Settings live at user, repository or worktree scope
