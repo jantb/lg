@@ -45,15 +45,34 @@ pub struct PtyProcess {
     size: (u16, u16),
 }
 
+/// Match image sizing in the child to the outer terminal when it reports
+/// pixel dimensions. Use a conventional 2:1 cell otherwise.
+pub(super) fn cell_pixels() -> (u16, u16) {
+    if let Ok(size) = ratatui::crossterm::terminal::window_size()
+        && size.columns > 0
+        && size.rows > 0
+        && size.width >= size.columns
+        && size.height >= size.rows
+    {
+        return (size.width / size.columns, size.height / size.rows);
+    }
+    (8, 16)
+}
+
+fn pane_size(rows: u16, cols: u16) -> PtySize {
+    let (w, h) = cell_pixels();
+    PtySize {
+        rows,
+        cols,
+        pixel_width: cols.saturating_mul(w),
+        pixel_height: rows.saturating_mul(h),
+    }
+}
+
 impl PtyProcess {
     /// Start `spawn` on a pty of `rows` x `cols`.
     pub fn start(spawn: &Spawn, (rows, cols): (u16, u16)) -> Result<Self> {
-        let size = PtySize {
-            rows: rows.max(1),
-            cols: cols.max(1),
-            pixel_width: 0,
-            pixel_height: 0,
-        };
+        let size = pane_size(rows.max(1), cols.max(1));
         let pair = native_pty_system()
             .openpty(size)
             .context("open pseudo terminal")?;
@@ -111,16 +130,7 @@ impl PtyProcess {
         if size == self.size {
             return;
         }
-        if self
-            .master
-            .resize(PtySize {
-                rows: size.0,
-                cols: size.1,
-                pixel_width: 0,
-                pixel_height: 0,
-            })
-            .is_ok()
-        {
+        if self.master.resize(pane_size(size.0, size.1)).is_ok() {
             self.size = size;
         }
     }

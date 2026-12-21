@@ -312,7 +312,8 @@ impl Sessions {
             events,
             last_output: None,
             reading: Reading::default(),
-            parser: vt100::Parser::new(size.0, size.1, SCROLLBACK),
+            graphics: Default::default(),
+            parser: crate::term::graphics::parser(size.0, size.1, SCROLLBACK),
             process: None,
         });
         // Attaching after the push keeps the struct literal readable.

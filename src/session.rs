@@ -203,7 +203,8 @@ pub struct Session {
     /// Whether the screen still has to be read for a question, and when it was
     /// last read.
     reading: Reading,
-    parser: vt100::Parser,
+    pub(crate) graphics: crate::term::Graphics,
+    parser: crate::term::graphics::Parser,
     process: Option<PtyProcess>,
 }
 
@@ -229,6 +230,11 @@ pub struct Pumped {
 impl Session {
     pub fn screen(&self) -> &vt100::Screen {
         self.parser.screen()
+    }
+
+    /// Draw the session, including any inline graphics, inside the pane.
+    pub fn render(&self, area: ratatui::layout::Rect, buf: &mut ratatui::buffer::Buffer) {
+        crate::term::render_with_graphics(self.screen(), area, buf, &self.graphics);
     }
 
     pub fn is_running(&self) -> bool {
@@ -389,7 +395,7 @@ impl Session {
     /// Read what the program has written since the last call, up to
     /// [`PUMP_BUDGET_BYTES`].
     fn pump(&mut self, focused: bool) -> Pumped {
-        let Some(process) = self.process.as_ref() else {
+        let Some(process) = self.process.as_mut() else {
             return Pumped::default();
         };
         let mut changed = false;
@@ -403,7 +409,8 @@ impl Session {
             }
             match process.try_recv() {
                 Ok(PtyMsg::Output(bytes)) => {
-                    self.parser.process(&bytes);
+                    self.graphics
+                        .process(&mut self.parser, &bytes, |reply| process.write(reply));
                     parsed += bytes.len();
                     self.last_output = Some(std::time::Instant::now());
                     self.reading.due = true;

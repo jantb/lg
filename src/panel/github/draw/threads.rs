@@ -257,7 +257,7 @@ pub(super) fn draw_chat(
         height: area.height.saturating_sub(1),
         ..area
     };
-    crate::term::render_screen(session.screen(), screen, frame.buffer_mut());
+    session.render(screen, frame.buffer_mut());
     if chat.focused
         && let Some((row, col)) = session.cursor_position()
         && row < screen.height

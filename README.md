@@ -93,7 +93,11 @@ agents safely.
 - **Embedded sessions.** Run a coding agent (claude, codex or pi) or your own
   shell inside `lg`: one agent of each kind per checkout, and as many shells as
   you like. Sessions keep running while you look at something else, and `lg`
-  shows what the agent is doing.
+  shows what the agent is doing. All sessions display inline Kitty graphics
+  sent directly as PNG, RGB or RGBA. Kitty and Ghostty get native images.
+  Other terminals get a color block preview. In a shell session, try
+  `kitten icat --transfer-mode=stream image.png`. File and shared-memory
+  transfers are disabled.
 - **Sandboxing.** Agents and dev tools can run inside a macOS Seatbelt profile
   with a filtering network proxy, via `lg sandbox ...`.
 - **Scoped configuration.** Settings live at user, repository or worktree scope

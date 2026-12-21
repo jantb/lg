@@ -331,7 +331,8 @@ fn fake_of(id: u64, cwd: &str, kind: SessionKind) -> Session {
         events: None,
         last_output: None,
         reading: Reading::default(),
-        parser: vt100::Parser::new(24, 80, 0),
+        graphics: Default::default(),
+        parser: crate::term::graphics::parser(24, 80, 0),
         process: None,
     }
 }
@@ -598,7 +599,7 @@ fn resizing_moves_the_parsed_screen_too() {
 #[test]
 fn shrinking_a_shell_keeps_its_prompt_and_moves_older_output_to_scrollback() {
     let mut session = fake_of(1, "/a", SessionKind::Terminal);
-    session.parser = vt100::Parser::new(24, 80, SCROLLBACK);
+    session.parser = crate::term::graphics::parser(24, 80, SCROLLBACK);
     for line in 1..24 {
         session
             .parser
@@ -620,7 +621,7 @@ fn shrinking_a_shell_keeps_its_prompt_and_moves_older_output_to_scrollback() {
 #[test]
 fn shrinking_a_full_screen_program_leaves_its_screen_where_it_drew_it() {
     let mut session = fake_of(1, "/a", SessionKind::Terminal);
-    session.parser = vt100::Parser::new(24, 80, SCROLLBACK);
+    session.parser = crate::term::graphics::parser(24, 80, SCROLLBACK);
     session
         .parser
         .process(b"\x1b[?1049h\x1b[1;1Hheader\x1b[24;1Hfooter");

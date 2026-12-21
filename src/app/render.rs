@@ -41,9 +41,16 @@ impl App {
         let mut selected = None;
         queue!(self.terminal.backend_mut(), BeginSynchronizedUpdate, Hide)?;
         let drawn = self
-            .terminal
-            .draw(|frame| selected = draw(frame, &self.state))
-            .map(|_| ());
+            .uploads
+            .sync(
+                self.state.sessions.iter().map(|s| &s.graphics),
+                self.terminal.backend_mut(),
+            )
+            .and_then(|_| {
+                self.terminal
+                    .draw(|frame| selected = draw(frame, &self.state))
+                    .map(|_| ())
+            });
         // Ended even when the draw failed, so the terminal does not sit on a
         // held screen.
         execute!(self.terminal.backend_mut(), EndSynchronizedUpdate)?;

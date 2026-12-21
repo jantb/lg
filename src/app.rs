@@ -87,6 +87,7 @@ pub struct App {
     /// Whether the terminal can spell keys out at all, asked once at startup
     /// because the answer costs a round trip.
     keys_can_disambiguate: bool,
+    uploads: crate::term::Uploads,
     history: HistorySaver,
 }
 
@@ -244,6 +245,9 @@ impl App {
             .context("no checkout to edit in")?;
         let (program, mut args) = terminal_editor();
         args.extend(editor_line_args(&program, path, line));
+        let _ = self
+            .uploads
+            .sync(std::iter::empty(), self.terminal.backend_mut());
         restore_terminal(self.terminal.backend_mut());
         let status = std::process::Command::new(&program)
             .args(&args)
@@ -307,6 +311,7 @@ impl App {
                 - Duration::from_secs(BACKGROUND_FETCH_INTERVAL_SECS),
             session_keyboard: false,
             keys_can_disambiguate,
+            uploads: Default::default(),
             history: HistorySaver::default(),
         };
         app.state.workspace_root = roots
@@ -469,6 +474,9 @@ impl Drop for App {
         // not hold it hostage. Then the sessions are closed here rather than
         // left to whenever the state happens to be dropped, which is what the
         // quit prompt promised.
+        let _ = self
+            .uploads
+            .sync(std::iter::empty(), self.terminal.backend_mut());
         restore_terminal(self.terminal.backend_mut());
         self.state.sessions.close_all();
         self.join_background_jobs();

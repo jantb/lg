@@ -66,7 +66,7 @@ fn render_session(
     if inner.width == 0 || inner.height == 0 {
         return;
     }
-    crate::term::render_screen(session.screen(), inner, frame.buffer_mut());
+    session.render(inner, frame.buffer_mut());
 
     if focused
         && state.session_capture
