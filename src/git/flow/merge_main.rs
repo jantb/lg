@@ -26,9 +26,9 @@ pub fn flow_merge_main_into_all_local_branches() -> Result<String> {
             .map(|current| current != original)
             .unwrap_or(true)
     {
-        run_combined(&["checkout", original])?;
+        run_combined(&["checkout", "--no-overwrite-ignore", original])?;
     }
-    stashed.pop_with_index()?;
+    stashed.pop()?;
     result.map(|summary| summary_with_stash_notice(summary, &stashed))
 }
 
@@ -44,10 +44,15 @@ fn flow_merge_main_into_all_local_branches_clean(original_branch: Option<&str>) 
         .map(|current| current != configured_base.as_str())
         .unwrap_or(true)
     {
-        run_combined(&["checkout", configured_base.as_str()])?;
+        run_combined(&[
+            "checkout",
+            "--no-overwrite-ignore",
+            configured_base.as_str(),
+        ])?;
     }
     let remote_main = format!("{configured_remote}/{configured_base}");
     let base_ref = if ref_exists(&remote_main) {
+        crate::git::overwrite::refuse_merging(&remote_main)?;
         run_combined(&[
             "pull",
             "--rebase",
@@ -69,17 +74,17 @@ fn flow_merge_main_into_all_local_branches_clean(original_branch: Option<&str>) 
             continue;
         }
 
-        run_combined(&["checkout", &branch.name])?;
+        run_combined(&["checkout", "--no-overwrite-ignore", &branch.name])?;
         if branch.upstream.is_some()
             && !branch.upstream_gone
-            && let Err(err) = run_combined(&["merge", "--no-edit", "@{u}"])
+            && let Err(err) = crate::git::overwrite::merge(&["--no-edit"], "@{u}")
         {
             anyhow::bail!(
                 "merge upstream into {} failed:\n{err}\nresolve conflicts outside lg, then validate the conflict in lg",
                 branch.name
             );
         }
-        if let Err(err) = run_combined(&["merge", "--no-edit", &base_ref]) {
+        if let Err(err) = crate::git::overwrite::merge(&["--no-edit"], &base_ref) {
             anyhow::bail!(
                 "merge {base_ref} into {} failed:\n{err}\nresolve conflicts outside lg, then validate the conflict in lg",
                 branch.name
@@ -107,7 +112,7 @@ fn flow_merge_main_into_all_local_branches_clean(original_branch: Option<&str>) 
             .map(|current| current != original)
             .unwrap_or(true)
     {
-        run_combined(&["checkout", original])?;
+        run_combined(&["checkout", "--no-overwrite-ignore", original])?;
     }
 
     let mut summary = format!(
@@ -183,7 +188,7 @@ fn merge_main_into_current(
     progress();
     let (base, note) = merge_main_base_ref()?;
     steps.extend(note);
-    run_combined(&["merge", "--no-edit", &base])?;
+    crate::git::overwrite::merge(&["--no-edit"], &base)?;
     steps.push(format!("merged {base} into {current_branch}"));
     progress();
     steps.push(push_after_merge_main(current_branch)?);
@@ -277,8 +282,9 @@ fn pull_current_branch_for_merge_main(current_branch: &str) -> Result<()> {
     let configured_remote = crate::preferences::remote();
     if let Ok((ahead, behind)) = counts_ahead_behind() {
         if ahead > 0 && behind > 0 {
-            run_combined(&["merge", "--no-edit", "@{u}"])?;
+            crate::git::overwrite::merge(&["--no-edit"], "@{u}")?;
         } else {
+            crate::git::overwrite::refuse_merging("@{u}")?;
             run_combined(&["pull", "--ff-only"])?;
         }
         return Ok(());
@@ -286,6 +292,7 @@ fn pull_current_branch_for_merge_main(current_branch: &str) -> Result<()> {
 
     let remote_branch = format!("{configured_remote}/{current_branch}");
     if ref_exists(&remote_branch) {
+        crate::git::overwrite::refuse_merging(&remote_branch)?;
         run_combined(&[
             "pull",
             "--ff-only",

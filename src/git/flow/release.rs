@@ -2,7 +2,7 @@
 
 use anyhow::{Context, Result};
 
-use super::super::{head_branch, run, run_combined};
+use super::super::{head_branch, run};
 use super::*;
 
 pub fn flow_release_current(current_branch: &str, target_branch: &str) -> Result<String> {
@@ -119,14 +119,15 @@ fn release_current_branch(
         progress();
         run(&["fetch"])?;
         progress();
+        crate::git::overwrite::refuse_merging("@{u}")?;
         run(&["pull", "--rebase"])?;
     }
     progress();
-    run(&["checkout", target_branch])?;
+    run(&["checkout", "--no-overwrite-ignore", target_branch])?;
     progress();
     merge_remote_main_into_current_release_branch(target_branch)?;
     progress();
-    run(&["merge", &format!("{configured_remote}/{current_branch}")])?;
+    crate::git::overwrite::merge(&[], &format!("{configured_remote}/{current_branch}"))?;
     progress();
     run(&[
         "push",
@@ -134,7 +135,7 @@ fn release_current_branch(
         &format!("HEAD:refs/heads/{target_branch}"),
     ])?;
     progress();
-    run(&["checkout", current_branch])?;
+    run(&["checkout", "--no-overwrite-ignore", current_branch])?;
     Ok(())
 }
 
@@ -143,12 +144,16 @@ pub(crate) fn update_release_branch_from_main_before_commit() -> Result<Option<S
     if !is_release_branch(&current_branch) {
         return Ok(None);
     }
+    // The commit about to be made is the one that finishes the merge.
+    if merge_or_rebase_in_progress() {
+        return Ok(None);
+    }
 
     let stashed = AutoStash::take("lg: auto-stash before updating release branch from main")?;
     let update = merge_remote_main_into_current_release_branch(&current_branch);
     match update {
         Ok(message) => {
-            stashed.pop_with_index()?;
+            stashed.pop()?;
             Ok(message)
         }
         Err(err) => {
@@ -178,7 +183,7 @@ fn merge_remote_main_into_current_release_branch(branch: &str) -> Result<Option<
         return Ok(None);
     }
 
-    let out = run_combined(&["merge", &remote_main])?;
+    let out = crate::git::overwrite::merge(&[], &remote_main)?;
     Ok(Some(
         out.lines()
             .rfind(|line| !line.trim().is_empty())

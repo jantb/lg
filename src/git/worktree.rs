@@ -7,7 +7,7 @@
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
-use super::{run, run_combined, run_combined_in_dir, run_in_dir};
+use super::{overwrite, run, run_combined, run_combined_in_dir, run_in_dir, with_repo};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Worktree {
@@ -144,7 +144,7 @@ fn worktree_has_changes(dir: &Path) -> Result<bool> {
     if !dir.is_dir() {
         return Ok(false);
     }
-    let out = run_in_dir(dir, &["status", "--porcelain"])?;
+    let out = run_in_dir(dir, &["status", "--porcelain", "--untracked-files=normal"])?;
     Ok(!out.stdout.is_empty())
 }
 
@@ -184,8 +184,16 @@ pub fn worktree_add_detached(path: &Path) -> Result<String> {
 /// Remove a worktree. Git refuses while it holds uncommitted work unless
 /// `force` is set, and that refusal is worth surfacing rather than overriding.
 pub fn worktree_remove(path: &Path, force: bool) -> Result<String> {
+    refuse_stranding_commits(path)?;
     let path = path.to_string_lossy().into_owned();
-    let mut args = vec!["worktree", "remove"];
+    // Git asks status whether the worktree is clean, and a user who has it
+    // leave out untracked files would lose them.
+    let mut args = vec![
+        "-c",
+        "status.showUntrackedFiles=normal",
+        "worktree",
+        "remove",
+    ];
     if force {
         args.push("--force");
     }
@@ -196,6 +204,55 @@ pub fn worktree_remove(path: &Path, force: bool) -> Result<String> {
     } else {
         out
     })
+}
+
+/// Refuse to remove a detached worktree whose commits no branch or tag has:
+/// nothing would lead to them any more.
+fn refuse_stranding_commits(path: &Path) -> Result<()> {
+    if !path.is_dir() || run_in_dir(path, &["symbolic-ref", "-q", "HEAD"]).is_ok() {
+        return Ok(());
+    }
+    let out = run_in_dir(
+        path,
+        &[
+            "rev-list",
+            "--count",
+            "HEAD",
+            "--not",
+            "--branches",
+            "--tags",
+            "--remotes",
+        ],
+    )?;
+    let stranded = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if stranded != "0" {
+        anyhow::bail!(
+            "{} has {stranded} commit(s) on no branch; create a branch there first",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
+/// The ignored files and folders in the checkout at `path`, which go with it
+/// when it is removed. A folder ignored as a whole is named once.
+pub fn ignored_entries(path: &Path) -> Vec<String> {
+    let args = [
+        "ls-files",
+        "--others",
+        "--ignored",
+        "--exclude-standard",
+        "--directory",
+        "-z",
+    ];
+    run_in_dir(path, &args)
+        .map(|out| {
+            String::from_utf8_lossy(&out.stdout)
+                .split_terminator('\0')
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Merge a worktree's branch into `main` and clean up after it: push `main`,
@@ -232,6 +289,7 @@ pub fn worktree_land_with_progress(
     let _ = run_in_dir(&host, &["fetch", configured_remote.as_str(), "--prune"]);
     let remote_main = format!("{configured_remote}/{configured_base}");
     if ref_exists_in(&host, &remote_main) && behind_count(&host, &remote_main)? > 0 {
+        with_repo(&host, || overwrite::refuse_merging(&remote_main))?;
         run_in_dir(&host, &["merge", "--ff-only", &remote_main]).with_context(|| {
             format!("{configured_base} has diverged from {remote_main}; reconcile those first")
         })?;
@@ -239,6 +297,7 @@ pub fn worktree_land_with_progress(
     }
 
     progress(&format!("merging {branch} into {configured_base}"));
+    with_repo(&host, || overwrite::refuse_merging(&branch))?;
     match run_combined_in_dir(&host, &["merge", "--no-edit", &branch]) {
         Ok(out) => steps.push(last_line(&out, &format!("merged {branch}"))),
         Err(err) => {
@@ -319,7 +378,7 @@ pub fn worktree_sync_main_with_progress(
     }
 
     progress(&format!("merging {base} into {branch}"));
-    let out = run_combined_in_dir(path, &["merge", "--no-edit", &base])?;
+    let out = with_repo(path, || overwrite::merge(&["--no-edit"], &base))?;
     Ok(last_line(&out, &format!("merged {base} into {branch}")))
 }
 
@@ -370,6 +429,7 @@ pub fn worktree_bring_home(path: &Path, branch: &str) -> Result<String> {
         anyhow::bail!("commit or stash the changes in {} first", main.path);
     }
     let home = PathBuf::from(&main.path);
+    with_repo(&home, || overwrite::refuse_going_to(&branch))?;
 
     // Git refuses to check out a branch another worktree still claims, so the
     // worktree goes first. It is clean, so a checkout that then fails costs

@@ -171,8 +171,10 @@ pub fn apply_hunk(op: HunkOp, shown: &ShownHunk) -> Result<String> {
     }
     let (current, index) = current_hunk(shown)?;
     // Only a file that comes or goes with the hunk needs its header along: a
-    // rename or a new mode is a change of its own, which the hunk leaves be.
-    let patch = if current.is_new || current.is_deleted {
+    // rename or a new mode is a change of its own, which the hunk leaves be. But
+    // for a rename not staged yet, where the index has only the old name's text.
+    let only_old_name_staged = op == HunkOp::Stage && current.old_path != current.path();
+    let patch = if current.is_new || current.is_deleted || only_old_name_staged {
         current.hunk_patch(index, op.base())
     } else {
         current

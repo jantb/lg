@@ -1,6 +1,6 @@
 //! A flow that stopped on a conflict: what is unresolved, and how to get out.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use std::path::Path;
 
 use super::super::{head_branch, parse_porcelain_xy, run, run_combined, run_in_dir, stage};
@@ -117,14 +117,23 @@ pub fn stage_resolved_conflicts() -> Result<Vec<String>> {
     let root = Path::new(&root);
     let mut staged = Vec::new();
     for path in conflicted_files()? {
-        let text = std::fs::read_to_string(root.join(&path)).unwrap_or_default();
-        if has_conflict_markers(&text) {
+        if holds_a_conflict(&root.join(&path))? {
             continue;
         }
         stage(&path)?;
         staged.push(path);
     }
     Ok(staged)
+}
+
+/// Whether what is at `path` is a file with a conflict still in it. A link, a
+/// submodule or a file that is gone has nowhere for git to write one.
+fn holds_a_conflict(path: &Path) -> Result<bool> {
+    if !std::fs::symlink_metadata(path).is_ok_and(|found| found.is_file()) {
+        return Ok(false);
+    }
+    let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
+    Ok(has_conflict_markers(&String::from_utf8_lossy(&bytes)))
 }
 
 /// Whether the file still holds a conflict git wrote into it.
@@ -216,7 +225,9 @@ pub fn validate_conflict_resolution(followup: Followup<'_>) -> Result<String> {
     } else if git_path_exists("REVERT_HEAD")? {
         out = run_combined(&["revert", "--continue"])?;
     } else if git_path_exists("MERGE_HEAD")? {
-        run(&["add", "-A"])?;
+        // Edits the resolution needed elsewhere belong to the merge. A file
+        // git was never told about is not its to publish.
+        run(&["add", "-u", ":/"])?;
         out = run_combined(&["commit", "--no-edit"])?;
         if !staged.is_empty() {
             out.push_str(&format!(
@@ -244,7 +255,7 @@ pub fn validate_conflict_resolution(followup: Followup<'_>) -> Result<String> {
             .map(|current| current != branch)
             .unwrap_or(true)
     {
-        let checkout = run_combined(&["checkout", branch])?;
+        let checkout = run_combined(&["checkout", "--no-overwrite-ignore", branch])?;
         out.push_str("\n\nCheckout:\n");
         out.push_str(checkout.trim());
     }
@@ -303,10 +314,10 @@ fn merge_outstanding_branch(
         .map(|head| head != push_branch)
         .unwrap_or(true)
     {
-        out.push_str(run_combined(&["checkout", push_branch])?.trim());
+        out.push_str(run_combined(&["checkout", "--no-overwrite-ignore", push_branch])?.trim());
         out.push('\n');
     }
-    out.push_str(run_combined(&["merge", "--no-edit", &remote_ref])?.trim());
+    out.push_str(crate::git::overwrite::merge(&["--no-edit"], &remote_ref)?.trim());
     Ok(Some(out))
 }
 
@@ -327,9 +338,13 @@ fn push_followup_branch(branch: &str) -> Result<String> {
                     &fetch_refspec,
                 ])?);
                 if current.as_deref() != Some(branch) {
-                    out.push_str(&run_combined(&["checkout", branch])?);
+                    out.push_str(&run_combined(&[
+                        "checkout",
+                        "--no-overwrite-ignore",
+                        branch,
+                    ])?);
                 }
-                out.push_str(&run_combined(&["merge", &remote_ref])?);
+                out.push_str(&crate::git::overwrite::merge(&[], &remote_ref)?);
                 out.push_str(&run_combined(&[
                     "push",
                     configured_remote.as_str(),
@@ -380,7 +395,7 @@ pub fn abort_in_progress_operation_with_cleanup(
             .map(|current| current != branch)
             .unwrap_or(true)
     {
-        let checkout = run_combined(&["checkout", branch])?;
+        let checkout = run_combined(&["checkout", "--no-overwrite-ignore", branch])?;
         out.push_str("\n\nCheckout:\n");
         out.push_str(checkout.trim());
     }

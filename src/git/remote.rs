@@ -160,20 +160,21 @@ pub fn pull() -> Result<String> {
     if run(&["rev-parse", "--verify", "--quiet", "@{u}"]).is_err() {
         anyhow::bail!("current branch has no upstream to pull from");
     }
+    super::flow::ensure_no_conflict_in_progress()?;
     let stale = fetch_before("pull");
     let stashed = AutoStash::take("lg: auto-stash before pull")?;
     let res = if let Ok((ahead, behind)) = counts_ahead_behind()
         && ahead > 0
         && behind > 0
     {
-        run_combined(&["merge", "--no-edit", "@{u}"])
+        super::overwrite::merge(&["--no-edit"], "@{u}")
     } else {
-        run_combined(&["merge", "--ff-only", "@{u}"])
+        super::overwrite::merge(&["--ff-only"], "@{u}")
     };
 
     match res {
         Ok(mut out) => {
-            if let Err(err) = stashed.pop_with_index() {
+            if let Err(err) = stashed.pop() {
                 if !out.is_empty() && !out.ends_with('\n') {
                     out.push('\n');
                 }
@@ -191,7 +192,13 @@ pub fn pull() -> Result<String> {
         Err(err) => {
             let mut message = err.to_string();
             if stashed.is_taken() {
-                message.push_str("\nauto-stashed local changes were left in stash");
+                // A merge that never started leaves room to put them back.
+                let settled = super::flow::ensure_no_conflict_in_progress().is_ok();
+                message.push_str(if settled && stashed.pop().is_ok() {
+                    "\nrestored your uncommitted changes"
+                } else {
+                    "\nauto-stashed local changes were left in stash"
+                });
             }
             Err(anyhow::anyhow!(
                 "{}",
@@ -202,8 +209,9 @@ pub fn pull() -> Result<String> {
 }
 
 pub fn merge_upstream() -> Result<String> {
+    super::flow::ensure_no_conflict_in_progress()?;
     let stale = fetch_before("merge");
-    match run_combined(&["merge", "--no-edit", "@{u}"]) {
+    match super::overwrite::merge(&["--no-edit"], "@{u}") {
         Ok(out) => Ok(with_fetch_warning(out, stale.as_deref())),
         Err(err) => Err(anyhow::anyhow!(
             "{}",

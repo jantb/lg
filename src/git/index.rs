@@ -48,24 +48,78 @@ fn restore_path_missing_from_head(err: &anyhow::Error) -> bool {
 
 pub fn rollback_worktree_path(path: &str) -> Result<()> {
     ensure_safe_relative_path(path)?;
+    let moved_from = renamed_into(path)?;
 
-    let restore_result = run(&[
+    // Cleaned while the ignore rules are still the ones the files were listed
+    // by: restoring an edited .gitignore first would hand over what it hides.
+    run(&["--literal-pathspecs", "clean", "-fd", "--", path])?;
+
+    if let Err(err) = restore_from_head(path) {
+        if !restore_path_missing_from_head(&err) {
+            return Err(anyhow::anyhow!("restore {path} failed: {err}"));
+        }
+        // Nothing to go back to: what is there was added since.
+        run(&[
+            "--literal-pathspecs",
+            "rm",
+            "-r",
+            "-f",
+            "-q",
+            "--ignore-unmatch",
+            "--",
+            path,
+        ])?;
+    }
+    let root = repo_root()?;
+    for old in moved_from {
+        // Something new may have taken the old name since.
+        if std::fs::symlink_metadata(Path::new(&root).join(&old)).is_ok() {
+            unstage(&old)?;
+        } else {
+            restore_from_head(&old)?;
+        }
+    }
+    Ok(())
+}
+
+fn restore_from_head(path: &str) -> Result<()> {
+    run(&[
         "--literal-pathspecs",
         "restore",
         "--staged",
         "--worktree",
         "--",
         path,
-    ]);
-    if let Err(err) = &restore_result {
-        if restore_path_missing_from_head(err) {
-            unstage(path)?;
-        } else {
-            return Err(anyhow::anyhow!("restore {path} failed: {err}"));
+    ])
+    .map(|_| ())
+}
+
+/// Where the files that were moved to `path`, or into it, came from. They are
+/// shown as one change with where they went, and roll back as one.
+fn renamed_into(path: &str) -> Result<Vec<String>> {
+    if run(&["rev-parse", "--verify", "--quiet", "HEAD"]).is_err() {
+        return Ok(Vec::new());
+    }
+    let target = Path::new(path);
+    let mut from = Vec::new();
+    for side in [&["--cached", "HEAD"][..], &["HEAD"]] {
+        let mut args = vec!["diff", "--name-status", "--diff-filter=R", "-z"];
+        args.extend_from_slice(side);
+        args.push("--");
+        let out = run(&args)?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        let fields: Vec<&str> = text.split_terminator('\0').collect();
+        for rename in fields.chunks_exact(3) {
+            let (old, new) = (rename[1], rename[2]);
+            if Path::new(new).starts_with(target)
+                && !Path::new(old).starts_with(target)
+                && !from.iter().any(|known| known == old)
+            {
+                from.push(old.to_string());
+            }
         }
     }
-
-    run(&["--literal-pathspecs", "clean", "-fd", "--", path]).map(|_| ())
+    Ok(from)
 }
 
 pub fn delete_worktree_path(path: &str, is_dir: bool) -> Result<()> {

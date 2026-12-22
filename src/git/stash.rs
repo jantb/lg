@@ -9,7 +9,7 @@ use anyhow::Result;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
-use super::{run, run_combined, run_in_dir};
+use super::{repo_dir, run, run_combined, run_in_dir, with_repo};
 
 /// What lg's own stashes start with, so the list can tell them apart from the
 /// user's. A flow that stopped on a conflict, or a pull that failed, can leave
@@ -62,6 +62,8 @@ pub fn stash_list() -> Result<Vec<StashEntry>> {
 /// Stash every change, untracked files included, under `message` when one is
 /// given.
 pub fn stash_push(message: &str) -> Result<String> {
+    // A stash takes the merge's files and forgets that there was a merge.
+    super::flow::ensure_no_conflict_in_progress()?;
     let message = message.trim();
     let mut args = vec!["stash", "push", "--include-untracked"];
     if !message.is_empty() {
@@ -83,22 +85,67 @@ fn stash_ref(sha: &str) -> Result<String> {
 /// Put an entry's changes back in the working tree and keep the entry.
 pub fn stash_apply(sha: &str) -> Result<String> {
     let reference = stash_ref(sha)?;
-    let out = run_combined(&["stash", "apply", &reference])?;
-    Ok(format!(
-        "applied {reference}{}",
-        conflict_note(&out).unwrap_or_default()
-    ))
+    let staged = apply_entry(&reference)?;
+    Ok(match staged {
+        Staged::Restored | Staged::InTheFiles => format!("applied {reference}"),
+        Staged::OnlyInTheStash => format!("applied {reference}; {STAGED_LEFT_BEHIND}"),
+    })
 }
 
-/// Put an entry's changes back and drop it. Git keeps the entry when applying
-/// it conflicts, and so does this.
+/// Put an entry's changes back and drop it. The entry stays when applying it
+/// conflicts, and when it holds staged changes that could not come back.
 pub fn stash_pop(sha: &str) -> Result<String> {
     let reference = stash_ref(sha)?;
-    let out = run_combined(&["stash", "pop", &reference])?;
-    Ok(format!(
-        "popped {reference}{}",
-        conflict_note(&out).unwrap_or_default()
-    ))
+    if apply_entry(&reference)? == Staged::OnlyInTheStash {
+        return Ok(format!("applied {reference}; {STAGED_LEFT_BEHIND}"));
+    }
+    run(&["stash", "drop", &reference])?;
+    Ok(format!("popped {reference}"))
+}
+
+const STAGED_LEFT_BEHIND: &str =
+    "what was staged no longer fits and differs from the files, so the stash is kept";
+
+/// What became of the changes that were staged when an entry was made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Staged {
+    Restored,
+    /// Not staged any more, but all of them are in the files.
+    InTheFiles,
+    OnlyInTheStash,
+}
+
+/// Put an entry's changes back, staged ones staged again where they still
+/// fit. Without `--index` git drops a staged change its file no longer has,
+/// and says nothing.
+fn apply_entry(reference: &str) -> Result<Staged> {
+    let Err(err) = run_combined(&["stash", "apply", "--index", reference]) else {
+        return Ok(Staged::Restored);
+    };
+    // Git's advice when the staged part does not fit, given before it has
+    // touched anything. Any other failure is one plain apply has as well.
+    if !err.to_string().contains("without --index") || !super::conflicted_files()?.is_empty() {
+        return Err(err);
+    }
+    run_combined(&["stash", "apply", reference])?;
+    let index = format!("{reference}^2");
+    let staged = changed_paths(&format!("{reference}^1"), &index)?;
+    let edited_after = changed_paths(&index, reference)?;
+    Ok(if staged.iter().any(|path| edited_after.contains(path)) {
+        Staged::OnlyInTheStash
+    } else {
+        Staged::InTheFiles
+    })
+}
+
+fn changed_paths(from: &str, to: &str) -> Result<Vec<Vec<u8>>> {
+    let out = run(&["diff", "--name-only", "--no-renames", "-z", from, to, "--"])?;
+    Ok(out
+        .stdout
+        .split(|byte| *byte == 0)
+        .filter(|path| !path.is_empty())
+        .map(<[u8]>::to_vec)
+        .collect())
 }
 
 /// Throw an entry away.
@@ -106,10 +153,6 @@ pub fn stash_drop(sha: &str) -> Result<String> {
     let reference = stash_ref(sha)?;
     run_combined(&["stash", "drop", &reference])?;
     Ok(format!("dropped {reference}"))
-}
-
-fn conflict_note(out: &str) -> Option<&'static str> {
-    out.contains("CONFLICT").then_some(" with conflicts")
 }
 
 fn last_line(out: &str, fallback: &str) -> String {
@@ -149,6 +192,7 @@ impl AutoStash {
             dir: dir.map(Path::to_path_buf),
             commit: None,
         };
+        stash.in_its_repo(super::flow::ensure_no_conflict_in_progress)?;
         if stash.git(&["status", "--porcelain"])?.stdout.is_empty() {
             return Ok(stash);
         }
@@ -169,29 +213,27 @@ impl AutoStash {
         self.stash_ref().is_some()
     }
 
-    /// Put the stashed changes back and drop the stash.
-    pub(crate) fn pop(&self) -> Result<()> {
-        self.pop_with(&[])
-    }
-
     /// Put the stashed changes back, staged ones staged again, and drop the
     /// stash.
-    pub(crate) fn pop_with_index(&self) -> Result<()> {
-        self.pop_with(&["--index"])
-    }
-
-    fn pop_with(&self, flags: &[&str]) -> Result<()> {
+    pub(crate) fn pop(&self) -> Result<()> {
         if !self.is_taken() {
             return Ok(());
         }
         let reference = self
             .stash_ref()
             .ok_or_else(|| anyhow::anyhow!("the auto-stash is no longer in the stash list"))?;
-        let mut args = vec!["stash", "pop"];
-        args.extend_from_slice(flags);
-        args.push(&reference);
-        self.git(&args)?;
+        if self.in_its_repo(|| apply_entry(&reference))? == Staged::OnlyInTheStash {
+            anyhow::bail!("your changes are back, but {STAGED_LEFT_BEHIND}");
+        }
+        self.git(&["stash", "drop", &reference])?;
         Ok(())
+    }
+
+    fn in_its_repo<T>(&self, f: impl FnOnce() -> T) -> T {
+        match self.dir.clone().or_else(repo_dir) {
+            Some(dir) => with_repo(dir, f),
+            None => f(),
+        }
     }
 
     /// `stash@{n}` for this stash, as the list stands now.

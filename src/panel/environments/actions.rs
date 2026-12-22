@@ -253,12 +253,29 @@ pub(super) fn remove_selected_worktree(state: &mut AppState) {
     } else {
         path.clone()
     };
+    let detail = with_ignored_entries(detail, &path);
     state.confirm_action(
         "Remove Worktree",
         format!("Remove the worktree for {label}?"),
         detail,
         crate::state::PendingAction::RemoveWorktree { path, force: dirty },
     );
+}
+
+/// `detail`, and the ignored files that go with the worktree: git counts it as
+/// clean with them there, and they may be the only copy.
+fn with_ignored_entries(detail: String, path: &str) -> String {
+    const NAMED: usize = 6;
+    let ignored = crate::git::ignored_entries(std::path::Path::new(path));
+    if ignored.is_empty() {
+        return detail;
+    }
+    let more = match ignored.len().saturating_sub(NAMED) {
+        0 => String::new(),
+        more => format!(" and {more} more"),
+    };
+    let named = ignored[..ignored.len().min(NAMED)].join(", ");
+    format!("{detail}\nignored files deleted with it: {named}{more}")
 }
 
 /// The session the repository tree has selected, if the selection is one.
@@ -368,9 +385,7 @@ pub(super) fn land_selected_worktree(state: &mut AppState) {
         return;
     };
     let remote = format!("{}/{branch}", configured_remote.as_str());
-    state.confirm_action(
-        "Land Worktree",
-        format!("Merge {branch} into main and clean up?"),
+    let detail = with_ignored_entries(
         [
             format!("merge {branch} into main"),
             "push main".to_string(),
@@ -378,6 +393,12 @@ pub(super) fn land_selected_worktree(state: &mut AppState) {
             format!("delete {branch} and {remote}"),
         ]
         .join("\n"),
+        &path,
+    );
+    state.confirm_action(
+        "Land Worktree",
+        format!("Merge {branch} into main and clean up?"),
+        detail,
         crate::state::PendingAction::LandWorktree { path, branch },
     );
 }
@@ -408,15 +429,19 @@ pub(super) fn bring_selected_worktree_home(state: &mut AppState) {
     let Some((path, branch)) = handover_candidate(state, "bring home") else {
         return;
     };
-    state.confirm_reversible_action(
-        "Bring Branch Home",
-        format!("Move {branch} to the main checkout?"),
+    let detail = with_ignored_entries(
         [
             format!("remove {path}"),
             format!("check {branch} out in the main checkout"),
             "nothing is merged; the branch keeps living".to_string(),
         ]
         .join("\n"),
+        &path,
+    );
+    state.confirm_reversible_action(
+        "Bring Branch Home",
+        format!("Move {branch} to the main checkout?"),
+        detail,
         crate::state::PendingAction::BringWorktreeHome { path, branch },
     );
 }

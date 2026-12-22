@@ -18,6 +18,8 @@ mod file_history;
 mod history;
 #[path = "git_integration/hunks.rs"]
 mod hunks;
+#[path = "git_integration/keeping_work.rs"]
+mod keeping_work;
 #[path = "git_integration/nested_repos.rs"]
 mod nested_repos;
 #[path = "git_integration/pull_push.rs"]

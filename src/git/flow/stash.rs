@@ -49,13 +49,13 @@ pub(super) fn restore_auto_stash_after_failure(
     // The flow may have stopped on another branch, and the stash belongs to
     // the one it started on.
     if head_branch().map(|head| head != branch).unwrap_or(true)
-        && let Err(back) = run(&["checkout", branch])
+        && let Err(back) = run(&["checkout", "--no-overwrite-ignore", branch])
     {
         return anyhow::anyhow!(
             "your uncommitted changes are stashed as \"{message}\" and {branch} could not be checked out again: {back:#}\n{err:#}"
         );
     }
-    match stash.pop_with_index() {
+    match stash.pop() {
         Ok(()) => anyhow::anyhow!("{err:#}\nrestored your uncommitted changes"),
         Err(pop) => anyhow::anyhow!(
             "your uncommitted changes are stashed as \"{message}\" and could not be restored: {pop:#}\n{err:#}"

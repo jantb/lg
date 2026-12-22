@@ -246,14 +246,14 @@ fn checkout_branch_in_dir(dir: &Path, branch: &str) -> Result<String> {
     } else {
         AutoStash::take_in(dir, "lg: auto-stash before checkout")?
     };
-    let out = git_command_in_dir(dir, &["checkout", branch])
+    let out = git_command_in_dir(dir, &["checkout", "--no-overwrite-ignore", branch])
         .output()
         .with_context(|| format!("failed to spawn git -C {} checkout {branch}", dir.display()))?;
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
     let combined = format!("{stdout}{stderr}");
     if out.status.success() {
-        stashed.pop_with_index()?;
+        stashed.pop()?;
         Ok(checkout_output_with_stash_notice(combined, &stashed))
     } else {
         restore_stash_after_failed_checkout(&stashed)?;
@@ -263,19 +263,22 @@ fn checkout_branch_in_dir(dir: &Path, branch: &str) -> Result<String> {
 
 fn checkout_remote_branch_in_dir(dir: &Path, remote_ref: &str) -> Result<String> {
     let stashed = AutoStash::take_in(dir, "lg: auto-stash before remote checkout")?;
-    let out = git_command_in_dir(dir, &["switch", "--track", remote_ref])
-        .output()
-        .with_context(|| {
-            format!(
-                "failed to spawn git -C {} switch --track {remote_ref}",
-                dir.display()
-            )
-        })?;
+    let out = git_command_in_dir(
+        dir,
+        &["switch", "--no-overwrite-ignore", "--track", remote_ref],
+    )
+    .output()
+    .with_context(|| {
+        format!(
+            "failed to spawn git -C {} switch --track {remote_ref}",
+            dir.display()
+        )
+    })?;
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
     let combined = format!("{stdout}{stderr}");
     if out.status.success() {
-        stashed.pop_with_index()?;
+        stashed.pop()?;
         Ok(checkout_output_with_stash_notice(combined, &stashed))
     } else {
         restore_stash_after_failed_checkout(&stashed)?;
@@ -285,7 +288,7 @@ fn checkout_remote_branch_in_dir(dir: &Path, remote_ref: &str) -> Result<String>
 
 fn restore_stash_after_failed_checkout(stashed: &AutoStash) -> Result<()> {
     stashed
-        .pop_with_index()
+        .pop()
         .context("checkout failed after auto-stash; stash was not restored")
 }
 

@@ -11,14 +11,14 @@ use super::*;
 
 pub fn checkout_branch(name: &str) -> Result<String> {
     let stashed = stash_before_branch_change(name, "lg: auto-stash before checkout")?;
-    let out = git_command(&["checkout", name])
+    let out = git_command(&["checkout", "--no-overwrite-ignore", name])
         .output()
         .with_context(|| format!("failed to spawn git checkout {name}"))?;
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
     let combined = format!("{stdout}{stderr}");
     if out.status.success() {
-        stashed.pop_with_index()?;
+        stashed.pop()?;
         Ok(checkout_output_with_stash_notice(combined, &stashed))
     } else {
         restore_stash_after_failed_checkout(&stashed)?;
@@ -28,14 +28,14 @@ pub fn checkout_branch(name: &str) -> Result<String> {
 
 pub fn checkout_remote_branch(remote_ref: &str) -> Result<String> {
     let stashed = AutoStash::take("lg: auto-stash before remote checkout")?;
-    let out = git_command(&["switch", "--track", remote_ref])
+    let out = git_command(&["switch", "--no-overwrite-ignore", "--track", remote_ref])
         .output()
         .with_context(|| format!("failed to spawn git switch --track {remote_ref}"))?;
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
     let combined = format!("{stdout}{stderr}");
     if out.status.success() {
-        stashed.pop_with_index()?;
+        stashed.pop()?;
         Ok(checkout_output_with_stash_notice(combined, &stashed))
     } else {
         restore_stash_after_failed_checkout(&stashed)?;
@@ -66,7 +66,7 @@ pub fn flow_reset_branch_from_main_with_progress(
         return reset_branch_from_main(target_branch, progress);
     }
     progress();
-    run(&["checkout", target_branch])?;
+    run(&["checkout", "--no-overwrite-ignore", target_branch])?;
     let reset = reset_branch_from_main(target_branch, progress);
     progress();
     let back = run(&["checkout", current_branch]);
@@ -105,13 +105,11 @@ fn reset_branch_from_main(target_branch: &str, progress: &mut impl FnMut()) -> R
     .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
     .unwrap_or_default();
     progress();
+    let new_tip = format!("{configured_remote}/{configured_base}");
+    crate::git::overwrite::refuse_going_to(&new_tip)?;
     let safety_ref = create_safety_ref(&format!("reset-{target_branch}"))?;
     progress();
-    run(&[
-        "reset",
-        "--hard",
-        &format!("{configured_remote}/{configured_base}"),
-    ])?;
+    run(&["reset", "--hard", &new_tip])?;
     progress();
     let lease = format!("--force-with-lease=refs/heads/{remote_branch}:{expected}");
     let refspec = format!("refs/heads/{target_branch}:refs/heads/{remote_branch}");
@@ -151,11 +149,14 @@ pub fn flow_discard_checkout_from_remote_with_progress(
     run(&["fetch", fetch_remote])?;
     let remote_ref = remote_ref_for_branch(current_branch, upstream.as_deref())?;
 
-    progress();
-    run(&["reset", "--hard", &remote_ref])?;
-
+    // Cleaned while the ignore rules are still the ones the files were listed
+    // by: resetting an edited .gitignore first would hand over what it hides.
     progress();
     run(&["clean", "-fd"])?;
+    crate::git::overwrite::refuse_going_to(&remote_ref)?;
+
+    progress();
+    run(&["reset", "--hard", &remote_ref])?;
 
     Ok(format!(
         "discarded local checkout of {current_branch}; reset to {remote_ref}"
@@ -184,12 +185,20 @@ fn create_feature_branch(
     let configured_remote = crate::preferences::remote();
     run(&["fetch"])?;
     let start_point = if current_branch == configured_base.as_str() {
+        crate::git::overwrite::refuse_merging("@{u}")?;
         run(&["pull", "--rebase"])?;
         configured_base.as_str().to_string()
     } else {
         format!("{configured_remote}/{configured_base}")
     };
-    run(&["checkout", "--no-track", "-b", new_branch, &start_point])?;
+    run(&[
+        "checkout",
+        "--no-overwrite-ignore",
+        "--no-track",
+        "-b",
+        new_branch,
+        &start_point,
+    ])?;
     stashed.pop()?;
     let upstream = push_new_feature_branch_upstream(new_branch)?;
     Ok(if let Some(upstream) = upstream {
@@ -255,12 +264,20 @@ pub fn flow_transfer_diff_to_feature_branch_with_progress(
 
     progress();
     let patch = diff_against_base(&base_ref, source_branch)?;
-    if patch.trim().is_empty() {
+    if patch.is_empty() {
         anyhow::bail!("no diff between {source_branch} and {base_ref}");
     }
 
     progress();
-    run(&["checkout", "--no-track", "-b", new_branch, &base_ref])?;
+    crate::git::overwrite::refuse_replaying(&base_ref, source_branch)?;
+    run(&[
+        "checkout",
+        "--no-overwrite-ignore",
+        "--no-track",
+        "-b",
+        new_branch,
+        &base_ref,
+    ])?;
 
     progress();
     apply_patch_to_index(&patch)?;
@@ -282,6 +299,9 @@ pub fn delete_local_branch(name: &str, force: bool) -> Result<String> {
     if let Ok(current) = head_branch()
         && current == name
     {
+        if !force {
+            refuse_unmerged(name, configured_base.as_str())?;
+        }
         let checkout = checkout_branch(configured_base.as_str())?;
         let checkout_line = checkout
             .lines()
@@ -303,6 +323,18 @@ pub fn delete_local_branch(name: &str, force: bool) -> Result<String> {
         .unwrap_or("deleted")
         .to_owned();
     Ok(format!("{prefix}{line}"))
+}
+
+/// What `git branch -d` would refuse once `name` is no longer checked out,
+/// asked before leaving it: a refusal should not move the checkout.
+fn refuse_unmerged(name: &str, base: &str) -> Result<()> {
+    let merged_into = branch_upstream(name)?
+        .filter(|upstream| ref_exists(upstream))
+        .unwrap_or_else(|| base.to_string());
+    if commits_missing_from(&merged_into, name)? > 0 {
+        anyhow::bail!("the branch '{name}' is not fully merged");
+    }
+    Ok(())
 }
 
 /// Delete `branch` on `remote`, unless it is one of the protected branches.
@@ -373,13 +405,13 @@ fn refusal_reason(message: &str) -> String {
         .unwrap_or_else(|| "git refused".to_string())
 }
 
-fn diff_against_base(base_ref: &str, branch: &str) -> Result<String> {
+fn diff_against_base(base_ref: &str, branch: &str) -> Result<Vec<u8>> {
     let revspec = format!("{base_ref}...{branch}");
     let out = git_command(&["diff", "--binary", "--full-index", &revspec])
         .output()
         .with_context(|| format!("failed to spawn git diff {revspec}"))?;
     if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+        Ok(out.stdout)
     } else {
         let stderr = String::from_utf8_lossy(&out.stderr);
         Err(anyhow::anyhow!(
@@ -389,7 +421,7 @@ fn diff_against_base(base_ref: &str, branch: &str) -> Result<String> {
     }
 }
 
-fn apply_patch_to_index(patch: &str) -> Result<()> {
+fn apply_patch_to_index(patch: &[u8]) -> Result<()> {
     let mut child = git_command(&["apply", "--index", "--3way", "--binary"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -400,7 +432,7 @@ fn apply_patch_to_index(patch: &str) -> Result<()> {
         .stdin
         .as_mut()
         .context("failed to open git apply stdin")?
-        .write_all(patch.as_bytes())
+        .write_all(patch)
         .context("failed to write patch to git apply")?;
     let out = child
         .wait_with_output()
@@ -416,7 +448,7 @@ fn apply_patch_to_index(patch: &str) -> Result<()> {
 
 pub(super) fn restore_stash_after_failed_checkout(stashed: &AutoStash) -> Result<()> {
     stashed
-        .pop_with_index()
+        .pop()
         .context("checkout failed after auto-stash; stash was not restored")
 }
 

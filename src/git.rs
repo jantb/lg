@@ -19,6 +19,7 @@ pub mod hunk;
 mod index;
 mod merge_editor;
 mod nested;
+mod overwrite;
 pub mod patch;
 mod plain;
 mod release;
@@ -100,11 +101,11 @@ pub use status::{
 };
 pub use undo::{UndoFiles, UndoPoint, go_back, undo_points};
 pub use worktree::{
-    Worktree, common_git_dir, default_worktree_path, forget_resolved_dirs, main_worktree,
-    parse_worktree_list, preferred_base_ref, same_dir, worktree_add, worktree_add_detached,
-    worktree_bring_home, worktree_land, worktree_land_with_progress, worktree_prune,
-    worktree_remove, worktree_slug, worktree_sync_main, worktree_sync_main_with_progress,
-    worktrees, worktrees_knowing,
+    Worktree, common_git_dir, default_worktree_path, forget_resolved_dirs, ignored_entries,
+    main_worktree, parse_worktree_list, preferred_base_ref, same_dir, worktree_add,
+    worktree_add_detached, worktree_bring_home, worktree_land, worktree_land_with_progress,
+    worktree_prune, worktree_remove, worktree_slug, worktree_sync_main,
+    worktree_sync_main_with_progress, worktrees, worktrees_knowing,
 };
 
 /// The lock file git refused over, when that is why a command failed.
