@@ -483,6 +483,12 @@ fn finish_conflict(followup: Followup<'_>) -> Result<String> {
                 staged.join(", ")
             ));
         }
+    } else if git_path_exists("sequencer")? {
+        // Going on from here is not safe to guess at: git takes the commit it
+        // could not start on for done, and leaves it out.
+        anyhow::bail!(
+            "a cherry-pick or revert of several commits stopped before one it could not start on; git status says where, and git cherry-pick --abort gives it up"
+        );
     } else {
         out = "no merge, rebase, cherry-pick or revert operation is in progress; assuming the conflict was completed manually".to_string();
     }
@@ -530,16 +536,27 @@ fn message_of(head: &str) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_string())
 }
 
-/// The message git has ready for a cherry-pick, `-x` line included, without the
-/// list of conflicts it puts below. `None` when it cannot be told apart.
+/// The message git has ready for a cherry-pick, `-x` line included, without
+/// what it puts below: a scissors line when so configured, and the list of
+/// conflicts, commented out with whichever character is configured.
 fn cherry_pick_message(prepared: &str) -> Option<String> {
-    let is_cut_off = prepared.lines().any(|line| line.contains(" >8 "));
-    let message = match prepared.rfind("\n# Conflicts:\n") {
-        Some(at) => &prepared[..at],
-        None => prepared,
-    }
-    .trim_end_matches(|c: char| c.is_whitespace() || c == '\u{1}');
-    (!is_cut_off && !message.is_empty()).then(|| message.to_string())
+    let lines: Vec<&str> = prepared.lines().collect();
+    let is_list_of_conflicts = |at: usize| {
+        lines[at].strip_suffix(" Conflicts:").is_some_and(|mark| {
+            !mark.is_empty()
+                && lines[at + 1..]
+                    .iter()
+                    .all(|line| line.strip_prefix(mark).is_some_and(|l| l.starts_with('\t')))
+        })
+    };
+    let end = (0..lines.len())
+        .rfind(|at| is_list_of_conflicts(*at))
+        .unwrap_or(lines.len());
+    let end = (0..end)
+        .rfind(|at| lines[*at].contains("--- >8 ---"))
+        .unwrap_or(end);
+    let message = lines[..end].join("\n").trim_end().to_string();
+    (!message.is_empty()).then_some(message)
 }
 
 /// Commit what is staged for the rebase step in progress, when its message has
@@ -579,11 +596,17 @@ fn finish_cherry_pick() -> Result<String> {
         // The empty one at the end, which git takes away again, keeps what a
         // commit-msg hook adds from running into the subject.
         let file = git_path("MERGE_MSG")?;
-        let message = cherry_pick_message(&std::fs::read_to_string(&file).unwrap_or_default())
-            .map_or_else(|| message_of("CHERRY_PICK_HEAD"), Ok)?;
+        let prepared = std::fs::read_to_string(&file).unwrap_or_default();
+        let message =
+            cherry_pick_message(&prepared).map_or_else(|| message_of("CHERRY_PICK_HEAD"), Ok)?;
         std::fs::write(&file, format!("{message}\n\n{COMMENT}\n"))?;
         let comment = format!("core.commentChar={COMMENT}");
-        let done = run(&["-c", &comment, "commit", "--no-edit", "--cleanup=strip"])?;
+        let done = run(&["-c", &comment, "commit", "--no-edit", "--cleanup=strip"]);
+        if done.is_err() {
+            // Whoever finishes it next, here or by hand, needs git's own.
+            std::fs::write(&file, prepared)?;
+        }
+        let done = done?;
         if !git_path_exists("sequencer")? {
             return Ok(String::from_utf8_lossy(&done.stdout).into_owned());
         }

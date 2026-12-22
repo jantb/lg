@@ -1066,7 +1066,7 @@ fn a_cherry_pick_whose_hook_stages_a_file_is_reported_as_done() {
     let at = dir.path();
     git_ok(at, &["merge", "--abort"]);
     hook(at, "pre-commit", "echo made > made && git add made");
-    assert!(!git(at, &["cherry-pick", "other"]).status.success());
+    assert!(!git(at, &["cherry-pick", "main..other"]).status.success());
     write(at, "notes.txt", "both\n");
     finish(at).unwrap();
     assert_eq!(stdout_of(at, &["log", "-1", "--format=%s"]), "theirs\n");
@@ -1101,4 +1101,75 @@ fn a_hash_subject_keeps_the_note_of_where_it_was_picked_from() {
     assert!(message.starts_with("#12 fix\n\n"), "{message}");
     assert!(message.contains(picked.trim()), "{message}");
     assert!(!message.contains("Conflicts"), "{message}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_refused_cherry_pick_can_be_finished_by_hand_or_by_trying_again() {
+    let message =
+        "#12 fix\n\n# Conflicts:\nare what this is about\n\n# Conflicts:\n#\tmine\nthe end";
+    for by_hand in [true, false] {
+        let dir = hash_subject_in_conflict();
+        let at = dir.path();
+        git_ok(at, &["checkout", "topic"]);
+        git_ok(
+            at,
+            &["commit", "--amend", "--cleanup=verbatim", "-m", message],
+        );
+        git_ok(at, &["checkout", "main"]);
+        hook(at, "pre-commit", "exit 1");
+        assert!(!git(at, &["cherry-pick", "topic"]).status.success());
+        write(at, "notes.txt", "both\n");
+        assert!(finish(at).is_err());
+        fs::remove_file(at.join(".git/hooks/pre-commit")).unwrap();
+        if by_hand {
+            git_ok(at, &["commit", "--no-edit"]);
+        } else {
+            finish(at).unwrap();
+        }
+        let done = stdout_of(at, &["log", "-1", "--format=%B"]);
+        assert!(done.starts_with(message), "{done:?}");
+        assert!(!done.contains('\u{1}'), "{done:?}");
+        assert!(by_hand || done.trim_end() == message, "{done:?}");
+    }
+}
+
+#[test]
+fn a_hash_subject_is_kept_alone_whatever_comments_are_configured_as() {
+    for config in [
+        ["core.commentChar", ";"],
+        ["core.commentString", "//"],
+        ["commit.cleanup", "scissors"],
+    ] {
+        let dir = hash_subject_in_conflict();
+        let at = dir.path();
+        git_ok(at, &["config", config[0], config[1]]);
+        assert!(!git(at, &["cherry-pick", "-x", "topic"]).status.success());
+        write(at, "notes.txt", "both\n");
+        finish(at).unwrap();
+        let picked = stdout_of(at, &["rev-parse", "topic"]);
+        assert_eq!(
+            stdout_of(at, &["log", "-1", "--format=%B"]).trim_end(),
+            format!("#12 fix\n\n(cherry picked from commit {})", picked.trim()),
+            "{config:?}"
+        );
+    }
+}
+
+#[test]
+fn a_range_with_a_commit_left_to_pick_is_not_reported_as_done() {
+    let dir = hash_subject_in_conflict();
+    let at = dir.path();
+    git_ok(at, &["checkout", "topic"]);
+    commit(at, "other.txt", "picked last\n");
+    git_ok(at, &["checkout", "main"]);
+    assert!(!git(at, &["cherry-pick", "main..topic"]).status.success());
+    write(at, "notes.txt", "both\n");
+    git_ok(at, &["add", "notes.txt"]);
+    write(at, "other.txt", "edited here\n");
+    assert!(finish(at).is_err());
+    if read(at, "other.txt") == "edited here\n" {
+        assert!(finish(at).is_err(), "the last commit is still to come");
+        assert_eq!(read(at, "other.txt"), "edited here\n");
+    }
 }
