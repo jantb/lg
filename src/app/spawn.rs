@@ -137,6 +137,11 @@ pub(super) fn load_diff_text(source: &DiffSource, checkout: bool) -> String {
         }
         DiffSource::Branch(branch) => crate::git::branch_log(branch, COMMIT_LIST_LIMIT)
             .unwrap_or_else(|e| format!("error: {e}")),
+        DiffSource::History(path) => crate::git::file_history(path, COMMIT_LIST_LIMIT)
+            .unwrap_or_else(|e| format!("error: {e}")),
+        DiffSource::Blame(path) => {
+            crate::git::file_blame(path).unwrap_or_else(|e| format!("error: {e}"))
+        }
     }
 }
 
@@ -145,7 +150,11 @@ fn load_new_file_text(source: &DiffSource) -> String {
         return String::new();
     };
     match source {
-        DiffSource::None | DiffSource::Commit(_) | DiffSource::Branch(_) => String::new(),
+        DiffSource::None
+        | DiffSource::Commit(_)
+        | DiffSource::Branch(_)
+        | DiffSource::History(_)
+        | DiffSource::Blame(_) => String::new(),
         DiffSource::All => {
             crate::git::new_files_diff(&dir, "").unwrap_or_else(|e| format!("error: {e}"))
         }

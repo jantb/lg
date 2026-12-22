@@ -12,6 +12,8 @@ mod commits;
 mod common;
 #[path = "git_integration/conflicts.rs"]
 mod conflicts;
+#[path = "git_integration/file_history.rs"]
+mod file_history;
 #[path = "git_integration/history.rs"]
 mod history;
 #[path = "git_integration/hunks.rs"]

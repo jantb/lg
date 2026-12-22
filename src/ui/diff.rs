@@ -53,6 +53,29 @@ pub fn diff_text_line_count(text: &str, width: u16) -> usize {
     highlight_diff_text_wrapped(text, width).len()
 }
 
+/// One line of a blame, wrapped to `width` with the code kept in its column.
+pub fn highlight_blame_line_wrapped(line: &str, path: &str, width: u16) -> Vec<Line<'static>> {
+    let Some((origin, code)) = line.split_once(crate::git::BLAME_GUTTER_END) else {
+        return wrap_line(Line::from(line), width as usize, 0);
+    };
+    let gutter = origin.chars().count() + 1;
+    let (sha, rest) = origin.split_at_checked(8).unwrap_or((origin, ""));
+    let (date, rest) = rest.split_at_checked(11).unwrap_or((rest, ""));
+    let (author, number) = rest.split_at_checked(3).unwrap_or((rest, ""));
+    let quiet = Style::default().fg(Color::DarkGray);
+    let mut spans = vec![
+        Span::styled(sha.to_string(), Style::default().fg(Color::Yellow)),
+        Span::styled(date.to_string(), quiet),
+        Span::styled(
+            author.to_string(),
+            Style::default().fg(super::palette::author(author.trim())),
+        ),
+        Span::styled(format!("{number}{}", crate::git::BLAME_GUTTER_END), quiet),
+    ];
+    spans.extend(highlight_source_line_for_path(code, path).spans);
+    wrap_line(Line::from(spans), width as usize, gutter)
+}
+
 /// One diff line, wrapped to `width`. For callers that render diff bodies a
 /// line at a time rather than as one block of text.
 pub fn highlight_diff_line_wrapped_for_path(

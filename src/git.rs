@@ -6,6 +6,7 @@ use std::process::{Command, Output};
 use std::time::Duration;
 
 mod attrs;
+mod blame;
 mod branches;
 mod commits;
 mod config;
@@ -29,6 +30,7 @@ mod worktree;
 pub use attrs::{
     FileAttrs, SUPPRESSED_DIFF_MARKER, file_attrs, is_suppressed_diff_body, suppress_generated_diff,
 };
+pub use blame::{BLAME_GUTTER_END, UNCOMMITTED, blamed_commit, file_blame, file_history};
 pub use branches::{
     Branch, RemoteBranch, list_branches, list_branches_and_current, list_remote_branches,
     local_branch_names, nested_repo_branches, nested_repo_branches_at, nested_repo_remote_branches,

@@ -4,7 +4,7 @@ use ratatui::{Frame, layout::Rect, widgets::Paragraph};
 
 use crate::{
     config::DIFF_PAGE,
-    state::{AppState, DiffSource, DiffViewMode, PendingAction},
+    state::{AppState, DiffAt, DiffPlace, DiffSource, DiffViewMode, PendingAction},
     ui,
 };
 
@@ -80,17 +80,17 @@ fn render_session(
 }
 
 fn render_main_content(state: &AppState, area: Rect, frame: &mut Frame, focused: bool) {
-    let title = if matches!(state.diff_source, DiffSource::Branch(_)) {
-        "Log"
-    } else if side_by_side_diff_enabled(state) {
-        "Diff: side-by-side"
-    } else {
-        "Diff"
+    let title = match &state.diff_source {
+        DiffSource::Branch(_) => "Log".to_string(),
+        DiffSource::History(path) => format!("History of {path}"),
+        DiffSource::Blame(path) => format!("Blame of {path}"),
+        _ if side_by_side_diff_enabled(state) => "Diff: side-by-side".to_string(),
+        _ => "Diff".to_string(),
     };
     // Where the hunk keys would act, while they can: the pane has the keyboard.
     let title = match focused.then(|| hunks::title_note(state)).flatten() {
         Some(note) => format!("{title} \u{b7} {note}"),
-        None => title.to_string(),
+        None => title,
     };
     let block = ui::framed_with_activity(
         0,
@@ -205,6 +205,28 @@ pub fn handle_key(state: &mut AppState, key: KeyEvent) -> Result<bool> {
     let max_offset = max_scroll_offset(state);
     match key.code {
         KeyCode::Enter if hunks::hunks_shown(state) => lines::enter(state),
+        KeyCode::Enter if hunks::log_shown(state) => {
+            if let Some(sha) = hunks::commit_to_open(state) {
+                open_view(state, DiffSource::Commit(sha), DiffAt::Top);
+            }
+        }
+        KeyCode::Backspace => match state.diff_trail.pop() {
+            Some(place) => state.pending_action = Some(PendingAction::ShowInMain(place)),
+            None => state.set_status("nothing to go back to", false),
+        },
+        KeyCode::Char('t') => match shown_path(state) {
+            Some(path) => open_view(state, DiffSource::History(path), DiffAt::Top),
+            None => state.set_status("no file here to show the history of", false),
+        },
+        KeyCode::Char('b') => match shown_path(state) {
+            Some(path) => {
+                let at = hunks::current(state).map_or(DiffAt::Top, |(_, shown)| {
+                    DiffAt::Line(shown.hunk.new_start.saturating_sub(1))
+                });
+                open_view(state, DiffSource::Blame(path), at);
+            }
+            None => state.set_status("no file here to blame", false),
+        },
         KeyCode::Char('j') | KeyCode::Down => {
             scroll(state, true, 1);
         }
@@ -291,6 +313,56 @@ pub fn scroll(state: &mut AppState, scroll_down: bool, amount: u16) {
     hunks::follow_scroll(state);
 }
 
+/// Ask for another view in the pane, remembering this one for Backspace.
+pub fn open_view(state: &mut AppState, source: DiffSource, at: DiffAt) {
+    if source == state.diff_source {
+        return;
+    }
+    if state.diff_source != DiffSource::None {
+        state.diff_trail.push(DiffPlace {
+            source: state.diff_source.clone(),
+            at: DiffAt::Scrolled {
+                offset: state.diff_offset,
+                commit: state.log_commit,
+            },
+        });
+    }
+    state.pending_action = Some(PendingAction::ShowInMain(DiffPlace { source, at }));
+}
+
+/// Put the pane where the view just read was asked to open.
+pub fn arrive(state: &mut AppState) {
+    let Some(place) = state
+        .diff_arrival
+        .take_if(|place| place.source == state.diff_source)
+    else {
+        return;
+    };
+    let offset = match place.at {
+        DiffAt::Top => 0,
+        DiffAt::Line(line) => hunks::row_of_line(state, line.saturating_sub(3)),
+        DiffAt::Scrolled { offset, commit } => {
+            state.log_commit = commit;
+            offset
+        }
+    };
+    state.diff_offset = offset.min(max_scroll_offset(state));
+    if matches!(place.at, DiffAt::Line(_)) {
+        hunks::follow_scroll(state);
+    }
+}
+
+/// The file the pane is about: the one it shows, or the one the hunk under
+/// the cursor is in.
+fn shown_path(state: &AppState) -> Option<String> {
+    match &state.diff_source {
+        DiffSource::File(path) | DiffSource::History(path) | DiffSource::Blame(path) => {
+            Some(path.clone())
+        }
+        _ => hunks::current(state).map(|(_, shown)| shown.path),
+    }
+}
+
 /// Bring the hunk cursor and the scroll position back together after the
 /// pane's text was read again.
 pub fn settle_cursor(state: &mut AppState) {
@@ -324,7 +396,7 @@ fn with_diff_rows<R>(
     width: u16,
     f: impl FnOnce(&[ratatui::text::Line<'static>]) -> R,
 ) -> R {
-    let log_view = matches!(state.diff_source, DiffSource::Branch(_));
+    let log_view = state.diff_source.lists_commits();
     let side_by_side = side_by_side_diff_enabled(state);
     let key = (
         crate::state::DiffRowCountKey {
@@ -341,7 +413,7 @@ fn with_diff_rows<R>(
         let rows = if log_view {
             log_render_lines(&state.diff_text)
                 .into_iter()
-                .flat_map(|line| log_line_rows(line, width))
+                .flat_map(|line| log_line_rows(&state.diff_source, line, width))
                 .collect()
         } else if side_by_side {
             ui::highlight_side_by_side_diff_text(&state.diff_text, width)
@@ -356,9 +428,12 @@ fn with_diff_rows<R>(
         .unwrap_or_default())
 }
 
-/// The rows one line of the branch log takes in a pane `width` wide.
-fn log_line_rows(line: &str, width: u16) -> Vec<ratatui::text::Line<'static>> {
-    ui::word_wrap(ui::highlight_log_line(line), width as usize)
+/// The rows one line of a log or a blame takes in a pane `width` wide.
+fn log_line_rows(source: &DiffSource, line: &str, width: u16) -> Vec<ratatui::text::Line<'static>> {
+    match source {
+        DiffSource::Blame(path) => ui::highlight_blame_line_wrapped(line, path, width),
+        _ => ui::word_wrap(ui::highlight_log_line(line), width as usize),
+    }
 }
 
 pub fn max_scroll_offset(state: &AppState) -> u16 {
@@ -379,7 +454,7 @@ pub fn rendered_line_count(state: &AppState) -> usize {
         text_version: state.diff_text_version,
         viewport_width: state.diff_viewport_width,
         view_mode: shown_view_mode(state),
-        log_view: matches!(state.diff_source, DiffSource::Branch(_)),
+        log_view: state.diff_source.lists_commits(),
     };
     if let Some((cached_key, count)) = state.diff_row_count_cache.get()
         && cached_key == key
@@ -411,7 +486,7 @@ fn side_by_side_diff_enabled(state: &AppState) -> bool {
 }
 
 fn diff_view_toggle_available(state: &AppState) -> bool {
-    !matches!(state.diff_source, DiffSource::Branch(_))
+    !state.diff_source.lists_commits()
 }
 
 fn log_render_lines(text: &str) -> Vec<&str> {
@@ -425,7 +500,9 @@ fn log_render_lines(text: &str) -> Vec<&str> {
 
 fn selected_diff_open_path(state: &AppState) -> Option<String> {
     match &state.diff_source {
-        DiffSource::File(path) => Some(path.clone()),
+        DiffSource::File(path) | DiffSource::History(path) | DiffSource::Blame(path) => {
+            Some(path.clone())
+        }
         // The hunk cursor is kept on screen, so its file is the one in view.
         DiffSource::All | DiffSource::Folder(_) | DiffSource::Commit(_) => {
             match hunks::current(state) {

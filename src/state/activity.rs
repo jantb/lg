@@ -120,6 +120,7 @@ impl AppState {
                 Some(PendingAction::ApplyHunk { .. } | PendingAction::ApplyLines { .. }) => {
                     Some("applying hunk")
                 }
+                Some(PendingAction::ShowInMain(_)) => Some("loading"),
                 Some(PendingAction::RevertCommit { .. }) => Some("reverting"),
                 Some(PendingAction::CherryPick { .. }) => Some("cherry-picking"),
                 Some(

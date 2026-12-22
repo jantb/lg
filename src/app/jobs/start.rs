@@ -298,6 +298,22 @@ impl App {
 /// read; `force` reads it again even then, for a change since.
 pub(super) fn load_selected_diff(state: &mut AppState, force: bool) {
     let source = selected_diff_source(state);
+    if source != state.diff_source {
+        state.diff_trail.clear();
+        state.diff_arrival = None;
+    }
+    load_diff(state, source, force);
+}
+
+/// Show `place` in the main pane, and give the pane the keys.
+pub(in crate::app) fn show_in_main(state: &mut AppState, place: crate::state::DiffPlace) {
+    state.focus = crate::state::Pane::Main;
+    let source = place.source.clone();
+    state.diff_arrival = Some(place);
+    load_diff(state, source, false);
+}
+
+fn load_diff(state: &mut AppState, source: DiffSource, force: bool) {
     let same_source = source == state.diff_source;
     if !force && same_source {
         return;
@@ -323,7 +339,7 @@ pub(super) fn load_selected_diff(state: &mut AppState, force: bool) {
         state.log_commit = 0;
         state.set_diff_text(if matches!(source, DiffSource::None) {
             String::new()
-        } else if matches!(source, DiffSource::Branch(_)) {
+        } else if source.lists_commits() {
             "loading log...".to_string()
         } else {
             "loading diff...".to_string()

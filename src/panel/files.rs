@@ -9,7 +9,7 @@ use ratatui::{
 };
 
 use crate::{
-    state::{AppState, PendingAction, TreeKind, clamp_index},
+    state::{AppState, DiffAt, DiffSource, PendingAction, TreeKind, clamp_index},
     ui,
 };
 
@@ -217,6 +217,17 @@ pub fn handle_key(state: &mut AppState, key: KeyEvent) -> Result<bool> {
         KeyCode::Char('A') => {
             state.pending_action = Some(PendingAction::StageAll);
         }
+        KeyCode::Char(key @ ('t' | 'b')) => match rows.get(state.files_list.idx) {
+            Some(row) if matches!(row.kind, TreeKind::File { .. }) => {
+                let source = if key == 't' {
+                    DiffSource::History(row.path.clone())
+                } else {
+                    DiffSource::Blame(row.path.clone())
+                };
+                super::main::open_view(state, source, DiffAt::Top);
+            }
+            _ => state.set_status("select a file first", false),
+        },
         KeyCode::Char('s') => super::stash::open_new(state),
         KeyCode::Char('S') => super::stash::open(state),
         KeyCode::Char('U') => {

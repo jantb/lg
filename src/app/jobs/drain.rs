@@ -94,7 +94,7 @@ impl App {
         // branch's log reads the same whatever it holds.
         let shows_history = matches!(
             selected_diff_source(&self.state),
-            DiffSource::Commit(_) | DiffSource::Branch(_)
+            DiffSource::Commit(_) | DiffSource::Branch(_) | DiffSource::History(_)
         );
         if refresh_diff && !shows_history {
             self.start_diff_job(true);
@@ -687,6 +687,7 @@ fn take_in_diff(state: &mut AppState) {
     match read {
         Some(Ok(DiffMsg::Done { source, text })) if source == state.diff_source => {
             state.set_diff_text(text);
+            crate::panel::main::arrive(state);
             crate::panel::main::settle_cursor(state);
             if job.read_again {
                 load_selected_diff(state, true);

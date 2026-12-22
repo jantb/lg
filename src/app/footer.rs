@@ -7,7 +7,7 @@ use ratatui::{
 };
 
 use crate::panel::keys::{self, Section, Tone};
-use crate::state::{AppState, DiffSource, Modal, Pane};
+use crate::state::{AppState, Modal, Pane};
 use crate::ui::palette;
 
 /// The section this pane's footer is built from.
@@ -309,7 +309,7 @@ fn shortcut_visible(state: &AppState, key: &str, label: &str) -> bool {
 }
 
 fn diff_view_toggle_available(state: &AppState) -> bool {
-    matches!(state.focus, Pane::Main) && !matches!(state.diff_source, DiffSource::Branch(_))
+    matches!(state.focus, Pane::Main) && !state.diff_source.lists_commits()
 }
 
 fn modal_spans(

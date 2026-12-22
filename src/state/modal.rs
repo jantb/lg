@@ -342,6 +342,8 @@ pub enum PendingAction {
         hunk: Box<crate::git::hunk::ShownHunk>,
         lines: std::collections::BTreeSet<usize>,
     },
+    /// Show this in the main pane, to come back from with Backspace.
+    ShowInMain(crate::state::DiffPlace),
     /// Add a commit undoing this one.
     RevertCommit {
         sha: String,

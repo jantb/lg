@@ -35,9 +35,43 @@ pub(super) fn hunks_shown(state: &AppState) -> bool {
     )
 }
 
-/// Whether the pane is showing a branch log.
+/// Whether the pane is showing a branch log, or a file's history or blame.
 pub(super) fn log_shown(state: &AppState) -> bool {
-    matches!(state.diff_source, DiffSource::Branch(_))
+    state.diff_source.lists_commits()
+}
+
+/// The commits a blame names, as the first line of each run and its sha.
+fn blame_commits(text: &str) -> Vec<(usize, String)> {
+    text.lines()
+        .enumerate()
+        .filter_map(|(at, line)| Some((at, crate::git::blamed_commit(line)?.to_string())))
+        .collect()
+}
+
+/// The commit under the cursor of a log or a blame, to be shown in full.
+pub(super) fn commit_to_open(state: &mut AppState) -> Option<String> {
+    follow_scroll(state);
+    let commits = shown_log_commits(state);
+    let sha = current_anchor(state).and_then(|at| commits.get(at).map(|(_, sha)| sha.clone()));
+    match sha.as_deref() {
+        None => state.set_status("no commit under the cursor", false),
+        Some(crate::git::UNCOMMITTED) => {
+            state.set_status("these lines are not committed yet", false);
+            return None;
+        }
+        Some(_) => {}
+    }
+    sha
+}
+
+/// The row of the pane line `line` of a log or a blame starts on.
+pub(super) fn row_of_line(state: &AppState, line: usize) -> u16 {
+    with_log_row_starts(state, state.diff_viewport_width, |starts| {
+        starts
+            .get(line)
+            .or(starts.last())
+            .map_or(0, |row| (*row).min(u16::MAX as usize) as u16)
+    })
 }
 
 /// The hunks of the pane's text, read once per text.
@@ -147,7 +181,10 @@ fn shown_log_commits(state: &AppState) -> LogCommits {
     {
         return Arc::clone(commits);
     }
-    let commits = Arc::new(log_commits(&state.diff_text));
+    let commits = Arc::new(match state.diff_source {
+        DiffSource::Blame(_) => blame_commits(&state.diff_text),
+        _ => log_commits(&state.diff_text),
+    });
     *cache = Some((key, Arc::clone(&commits)));
     commits
 }
@@ -162,7 +199,7 @@ fn with_log_row_starts<R>(state: &AppState, width: u16, f: impl FnOnce(&[usize])
         let mut starts = vec![0usize];
         let mut row = 0usize;
         for text in state.diff_text.lines() {
-            row += super::log_line_rows(text, width).len();
+            row += super::log_line_rows(&state.diff_source, text, width).len();
             starts.push(row);
         }
         *cache = Some((key, starts));

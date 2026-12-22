@@ -163,7 +163,7 @@ fn first_parent_shas(reference: &str, limit: usize) -> Result<HashSet<String>> {
         .collect())
 }
 
-fn short_author_name(author: &str) -> String {
+pub(super) fn short_author_name(author: &str) -> String {
     let trimmed = author.trim();
     let parts: Vec<&str> = trimmed
         .split_whitespace()

@@ -9,6 +9,7 @@ use crate::state::{
 mod conflict;
 mod drain;
 mod start;
+pub(in crate::app) use start::show_in_main;
 
 /// Take a finished single-shot job out of `slot`, with the last message it sent.
 /// `None` while it is still running, in which case its spinner advances.

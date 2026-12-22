@@ -51,6 +51,7 @@ impl App {
 
             PendingAction::Commit => self.commit(),
             PendingAction::AmendCommit => self.amend(),
+            PendingAction::ShowInMain(place) => super::jobs::show_in_main(&mut self.state, place),
             PendingAction::ApplyHunk { op, hunk } => {
                 self.apply_to_hunk(op, move || crate::git::hunk::apply_hunk(op, &hunk))
             }

@@ -162,6 +162,16 @@ pub(super) const FILES: Section = Section {
             footer: Some(("d", "delete")),
         },
         Binding {
+            key: "t",
+            help: "The commits that touched the file",
+            footer: Some(("t", "history")),
+        },
+        Binding {
+            key: "b",
+            help: "Blame: which commit each line is from",
+            footer: Some(("b", "blame")),
+        },
+        Binding {
             key: "s / S",
             help: "Stash changes (named) / the stash list",
             footer: Some(("s/S", "stash")),
@@ -211,6 +221,8 @@ pub(super) const FILES: Section = Section {
         "i",
         "d",
         "s / S",
+        "t",
+        "b",
         "o",
         "c",
         "a",
@@ -554,8 +566,23 @@ pub(super) const DIFF_PANE: Section = Section {
         },
         Binding {
             key: "Enter",
-            help: "Pick single lines of the hunk",
-            footer: Some(("Enter", "pick lines")),
+            help: "Pick lines of the hunk; open commit in a log",
+            footer: Some(("Enter", "lines/open")),
+        },
+        Binding {
+            key: "t",
+            help: "The commits that touched this file",
+            footer: Some(("t", "history")),
+        },
+        Binding {
+            key: "b",
+            help: "Blame: which commit each line is from",
+            footer: Some(("b", "blame")),
+        },
+        Binding {
+            key: "Backspace",
+            help: "Back from a commit, history or blame",
+            footer: None,
         },
         Binding {
             key: "combined view",
@@ -590,7 +617,8 @@ pub(super) const DIFF_PANE: Section = Section {
     ],
     footer_meta: Some((0, "Diff")),
     footer_order: &[
-        "space", "Enter", "d", "] / [", "v", "o", "j/k", "C", "g/G", "p", "a", "L", "f", "?",
+        "space", "Enter", "d", "] / [", "v", "t", "b", "o", "j/k", "C", "g/G", "p", "a", "L", "f",
+        "?",
     ],
 };
 

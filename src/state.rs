@@ -132,6 +132,11 @@ pub struct AppState {
     pub pipe_sets_cache: std::cell::RefCell<Option<crate::state::PipeSetsCache>>,
     pub diff_offset: u16,
     pub diff_source: DiffSource,
+    /// Where the views opened from the main pane were opened from, for
+    /// Backspace to go back through.
+    pub diff_trail: Vec<DiffPlace>,
+    /// Where to put the pane once the text being read for it arrives.
+    pub diff_arrival: Option<DiffPlace>,
     pub diff_view_mode: DiffViewMode,
     pub diff_line_count: u16,
     pub diff_viewport_height: u16,
@@ -351,6 +356,8 @@ impl AppState {
             pipe_sets_cache: Default::default(),
             diff_offset: 0,
             diff_source: DiffSource::None,
+            diff_trail: Vec::new(),
+            diff_arrival: None,
             diff_view_mode: DiffViewMode::SideBySide,
             diff_line_count: 0,
             diff_viewport_height: 0,

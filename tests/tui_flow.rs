@@ -10,6 +10,8 @@ mod common;
 mod confirm_and_help;
 #[path = "tui_flow/file_tree.rs"]
 mod file_tree;
+#[path = "tui_flow/file_views.rs"]
+mod file_views;
 #[path = "tui_flow/flow_and_conflicts.rs"]
 mod flow_and_conflicts;
 #[path = "tui_flow/flow_menu.rs"]

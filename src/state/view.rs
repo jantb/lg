@@ -42,6 +42,36 @@ pub enum DiffSource {
     Folder(String), // folder prefix (no trailing slash)
     Commit(String), // sha
     Branch(String), // branch name
+    /// The commits that touched a file.
+    History(String),
+    /// A file with the commit each line comes from.
+    Blame(String),
+}
+
+impl DiffSource {
+    /// Whether the text is a list to go through commit by commit, not a diff.
+    pub fn lists_commits(&self) -> bool {
+        matches!(self, Self::Branch(_) | Self::History(_) | Self::Blame(_))
+    }
+}
+
+/// A spot in the main pane, to go back to or to open a view at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiffPlace {
+    pub source: DiffSource,
+    pub at: DiffAt,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiffAt {
+    Top,
+    /// The text line shown a little below the top.
+    Line(usize),
+    /// Where the pane was scrolled to, and the commit the cursor was on.
+    Scrolled {
+        offset: u16,
+        commit: usize,
+    },
 }
 
 /// What the main pane is showing. The diff sources say *what* is diffed; this
