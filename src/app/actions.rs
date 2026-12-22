@@ -70,8 +70,9 @@ impl App {
             ),
             PendingAction::DropCommit { sha } => {
                 let effect = self.crumbling(&sha);
-                self.replay_commit("dropping commit", move || crate::git::drop_commit(&sha));
-                self.show_when_done("dropping commit", effect);
+                self.replay_shown("dropping commit", effect, move || {
+                    crate::git::drop_commit(&sha)
+                });
             }
             PendingAction::MoveCommit { sha, way } => {
                 spawn_operation(
@@ -82,10 +83,10 @@ impl App {
                 );
             }
             PendingAction::GoBack { head, sha, files } => {
-                self.replay_commit("going back", move || {
+                let effect = Some(crate::state::GitEffectKind::Rewind);
+                self.replay_shown("going back", effect, move || {
                     crate::git::go_back(&head, &sha, files)
                 });
-                self.show_when_done("going back", Some(crate::state::GitEffectKind::Rewind));
             }
             PendingAction::RevertCommit { sha } => self.replay_commit("reverting", move || {
                 Ok(last_line_or(&crate::git::revert_commit(&sha)?, "reverted"))
@@ -502,15 +503,19 @@ impl App {
         })
     }
 
-    /// Show `effect` once the operation called `label` has succeeded, unless
-    /// it was turned away because another one is running.
-    fn show_when_done(&mut self, label: &str, effect: Option<crate::state::GitEffectKind>) {
-        let started = self
-            .state
-            .operation_job
-            .as_ref()
-            .is_some_and(|job| job.label == label);
-        if started {
+    /// Same, with `effect` to show once it has succeeded. An operation turned
+    /// away because another is running leaves that one's effect alone.
+    fn replay_shown<F>(
+        &mut self,
+        label: &'static str,
+        effect: Option<crate::state::GitEffectKind>,
+        work: F,
+    ) where
+        F: FnOnce() -> Result<String> + Send + 'static,
+    {
+        let was_idle = self.state.operation_job.is_none();
+        self.replay_commit(label, work);
+        if was_idle && self.state.operation_job.is_some() {
             self.state.git_effect_after = effect;
         }
     }

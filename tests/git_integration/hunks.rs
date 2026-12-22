@@ -419,3 +419,87 @@ fn text_that_is_not_utf8_is_never_rewritten() {
     lg::git::with_repo(dir, || apply_hunk(HunkOp::Stage, &hunks[0])).unwrap();
     assert_eq!(index_text(dir, "menu.txt"), format!("plain\n{rows}"));
 }
+
+/// The lines a hunk has on one side, each with the newline it has or lacks.
+fn side_of(hunk: &lg::git::patch::Hunk, other: lg::git::patch::LineKind) -> Vec<String> {
+    use lg::git::patch::LineKind;
+    let mut out = Vec::new();
+    for (at, line) in hunk.lines.iter().enumerate() {
+        if line.kind == LineKind::NoNewline || line.kind == other {
+            continue;
+        }
+        let bare = hunk
+            .lines
+            .get(at + 1)
+            .is_some_and(|next| next.kind == LineKind::NoNewline);
+        out.push(format!("{}{}", line.text, if bare { "" } else { "\n" }));
+    }
+    out
+}
+
+/// `text` with the `len` lines from number `start` on replaced.
+fn replaced(text: &str, start: usize, len: usize, with: Vec<String>) -> String {
+    let mut lines: Vec<String> = text.split_inclusive('\n').map(str::to_string).collect();
+    let from = if len == 0 { start } else { start - 1 };
+    lines.splice(from..from + len, with);
+    lines.concat()
+}
+
+/// Files full of repeated lines, changed at random: every hunk goes exactly
+/// where the diff says it is, however much context the user's git shows.
+#[test]
+fn every_hunk_goes_where_the_diff_says_with_any_amount_of_context() {
+    use lg::git::hunk::{HunkOp, HunkSide, apply_hunk};
+    use lg::git::patch::LineKind;
+    let mut state = 7u64;
+    let mut below = move |n: usize| {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        (state >> 33) as usize % n
+    };
+    for context in ["0", "1", "3"] {
+        let dir = init_repo();
+        let dir = dir.path();
+        git_ok(dir, &["config", "diff.context", context]);
+        for round in 0..12 {
+            let mut lines: Vec<String> = (0..30).map(|_| format!("row {}\n", below(3))).collect();
+            let old = lines.concat();
+            for _ in 0..4 {
+                let at = below(lines.len());
+                match below(3) {
+                    0 => drop(lines.remove(at)),
+                    1 => lines.insert(at, format!("row {}\n", below(3))),
+                    _ => lines[at] = format!("new {}\n", below(3)),
+                }
+            }
+            let mut new = lines.concat();
+            if round % 3 == 0 {
+                new.pop();
+            }
+            fs::write(dir.join("rows"), &old).unwrap();
+            commit_all(dir, "old");
+            fs::write(dir.join("rows"), &new).unwrap();
+            let hunks = side_hunks(&pane_hunks(dir, "rows"), HunkSide::Worktree);
+            if hunks.is_empty() {
+                continue;
+            }
+            let shown = &hunks[below(hunks.len())];
+            let hunk = &shown.hunk;
+            let about = format!("context {context}, {} of\n{old}--\n{new}", hunk.header);
+
+            lg::git::with_repo(dir, || apply_hunk(HunkOp::Stage, shown)).expect(&about);
+            let added = side_of(hunk, LineKind::Removed);
+            let staged = replaced(&old, hunk.old_start, hunk.old_len, added);
+            assert_eq!(index_text(dir, "rows"), staged, "staged: {about}");
+            git_ok(dir, &["reset", "-q"]);
+
+            lg::git::with_repo(dir, || apply_hunk(HunkOp::Discard, shown)).expect(&about);
+            let removed = side_of(hunk, LineKind::Added);
+            let kept = replaced(&new, hunk.new_start, hunk.new_len, removed);
+            let file = fs::read_to_string(dir.join("rows")).unwrap();
+            assert_eq!(file, kept, "discarded: {about}");
+            git_ok(dir, &["reset", "-q", "--hard"]);
+        }
+    }
+}

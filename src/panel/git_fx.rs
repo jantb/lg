@@ -149,7 +149,7 @@ fn crumble(buffer: &mut Buffer, area: Rect, row: usize, text: &str, gone: bool, 
         let falling = through - lets_go;
         let x = area.x + i as u16;
         if falling < 0.0 {
-            let c = if c.is_ascii() { c } else { '\u{b7}' };
+            let c = if c.is_ascii_graphic() { c } else { '\u{b7}' };
             buffer[(x, area.y + row)]
                 .set_char(c)
                 .set_style(Style::default().fg(DUST));

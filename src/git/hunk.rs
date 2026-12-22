@@ -264,12 +264,16 @@ fn current_hunk(shown: &ShownHunk) -> Result<(FilePatch, usize)> {
 }
 
 fn run_patch(op: HunkOp, path: &str, patch: &str) -> Result<()> {
-    let args: &[&str] = match op {
-        HunkOp::Stage => &["apply", "--cached", "--whitespace=nowarn", "-"],
-        HunkOp::Unstage => &["apply", "--cached", "--reverse", "--whitespace=nowarn", "-"],
-        HunkOp::Discard => &["apply", "--reverse", "--whitespace=nowarn", "-"],
-    };
-    super::run_with_input(args, patch).map_err(|err| {
+    // Without `--unidiff-zero` a hunk with no context after its change, as a
+    // `diff.context` of 0 leaves every one, is taken to end the file.
+    let mut args = vec!["apply", "--unidiff-zero", "--whitespace=nowarn"];
+    args.extend_from_slice(match op {
+        HunkOp::Stage => &["--cached"],
+        HunkOp::Unstage => &["--cached", "--reverse"],
+        HunkOp::Discard => &["--reverse"],
+    });
+    args.push("-");
+    super::run_with_input(&args, patch).map_err(|err| {
         anyhow::anyhow!("the hunk in {path} no longer applies (the file changed since): {err}")
     })?;
     Ok(())

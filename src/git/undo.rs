@@ -140,24 +140,52 @@ fn untracked_in_the_way(sha: &str) -> Result<Option<String>> {
         let Some(taken) = taken.and_then(|at| at.to_str()) else {
             continue;
         };
-        let pathspec = format!(":(top,literal){taken}");
-        let untracked = run(&["ls-files", "--others", "-z", "--", &pathspec])?;
-        if !untracked.stdout.is_empty() && !is_the_same(root, taken, sha) {
+        if !is_tracked_only(root, taken)? && !is_the_same(root, taken, sha)? {
             return Ok(Some(taken.to_string()));
         }
     }
     Ok(None)
 }
 
-/// Whether the file at `path` already is what `sha` has there.
-fn is_the_same(root: &std::path::Path, path: &str, sha: &str) -> bool {
-    let file = root.join(path);
-    if !std::fs::symlink_metadata(&file).is_ok_and(|found| found.is_file()) {
-        return false;
+/// Whether git has all of what is at `path`, which it then looks after itself.
+/// Asked whatever the case of the name: the disk may take `env` and `Env` for
+/// one file where git's own ignore rules and index do not.
+fn is_tracked_only(root: &std::path::Path, path: &str) -> Result<bool> {
+    let pathspec = format!(":(top,literal,icase){path}");
+    let is_folder = std::fs::symlink_metadata(root.join(path))?.is_dir();
+    let listed = |which: &str| -> Result<bool> {
+        let out = run(&["ls-files", which, "-z", "--", &pathspec])?;
+        Ok(!out.stdout.is_empty())
+    };
+    if is_folder {
+        Ok(!listed("--others")?)
+    } else {
+        listed("--cached")
     }
-    let read = |args: &[&str]| run(args).map(|out| out.stdout).ok();
-    let there = read(&["hash-object", "--", &file.to_string_lossy()]);
-    there.is_some() && there == read(&["rev-parse", &format!("{sha}:{path}")])
+}
+
+/// Whether what is at `path` already is what `sha` has there, so that nothing
+/// is lost by putting it there.
+fn is_the_same(root: &std::path::Path, path: &str, sha: &str) -> Result<bool> {
+    let out = run(&["ls-tree", "--full-tree", sha, "--", path])?;
+    let entry = String::from_utf8_lossy(&out.stdout);
+    let mut fields = entry.split_whitespace();
+    let (Some(mode), Some(_), Some(object)) = (fields.next(), fields.next(), fields.next()) else {
+        return Ok(false);
+    };
+    let file = root.join(path);
+    let found = std::fs::symlink_metadata(&file)?;
+    let hash = match mode {
+        // Git leaves a submodule's folder alone.
+        "160000" => return Ok(found.is_dir()),
+        "120000" if found.is_symlink() => {
+            let target = std::fs::read_link(&file)?;
+            super::run_with_input(&["hash-object", "--stdin"], &target.to_string_lossy())?
+        }
+        _ if found.is_file() => run(&["hash-object", "--", &file.to_string_lossy()])?,
+        _ => return Ok(false),
+    };
+    Ok(String::from_utf8_lossy(&hash.stdout).trim() == object)
 }
 
 fn reset(mode: &str, sha: &str, what: &str) -> Result<()> {

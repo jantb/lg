@@ -325,3 +325,56 @@ fn undo_never_throws_away_what_is_staged() {
     assert_eq!(stdout_of(dir, &["show", ":one"]), "staged\n");
     assert_eq!(read(dir, "one"), "worked on since\n");
 }
+
+#[test]
+fn an_ignored_file_is_kept_when_only_the_case_of_its_name_differs() {
+    let dir = four_commits();
+    let dir = dir.path();
+    write(dir, "Env", "old\n");
+    commit_all(dir, "track the settings");
+    git_ok(dir, &["rm", "-q", "Env"]);
+    write(dir, ".gitignore", "env\n");
+    commit_all(dir, "stop tracking them");
+    write(dir, "env", "mine\n");
+    if !dir.join("ENV").exists() {
+        return; // The disk tells the two apart, so neither is in the way.
+    }
+    assert!(undo_latest(dir, UndoFiles::GoBack).is_err());
+    assert!(with_repo(dir, || lg::git::drop_commit(&sha(dir, "HEAD"))).is_err());
+    assert_eq!(read(dir, "env"), "mine\n");
+}
+
+#[test]
+fn undo_goes_ahead_when_the_ignored_link_in_the_way_is_the_same() {
+    let dir = four_commits();
+    let dir = dir.path();
+    std::os::unix::fs::symlink("one", dir.join("link")).unwrap();
+    commit_all(dir, "track a link");
+    git_ok(dir, &["rm", "-q", "--cached", "link"]);
+    write(dir, ".gitignore", "link\n");
+    git_ok(dir, &["add", ".gitignore"]);
+    git_ok(dir, &["commit", "-q", "-m", "stop tracking it"]);
+    undo_latest(dir, UndoFiles::GoBack).unwrap();
+    assert_eq!(subjects(dir)[0], "track a link");
+    assert_eq!(fs::read_link(dir.join("link")).unwrap(), Path::new("one"));
+}
+
+#[test]
+fn undo_brings_back_a_submodule_whose_folder_is_still_there() {
+    let inner = four_commits();
+    let dir = four_commits();
+    let dir = dir.path();
+    let from = inner.path().to_string_lossy().into_owned();
+    let allow = "protocol.file.allow=always";
+    git_ok(
+        dir,
+        &["-c", allow, "submodule", "--quiet", "add", &from, "sub"],
+    );
+    git_ok(dir, &["commit", "-q", "-m", "add sub"]);
+    git_ok(dir, &["rm", "-q", "--cached", "sub"]);
+    git_ok(dir, &["commit", "-q", "-m", "forget sub"]);
+    write(dir, "sub/one", "edited inside\n");
+    undo_latest(dir, UndoFiles::GoBack).unwrap();
+    assert_eq!(subjects(dir)[0], "add sub");
+    assert_eq!(read(dir, "sub/one"), "edited inside\n");
+}
