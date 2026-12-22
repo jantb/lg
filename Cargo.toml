@@ -6,6 +6,9 @@ rust-version = "1.95"
 
 [profile.dev]
 debug = 1
+# The scenes and the highlighter are most of what the tests spend their time in:
+# unoptimised, they take ten times as long.
+opt-level = 1
 
 [dependencies]
 terrarium = { path = "crates/terrarium" }
