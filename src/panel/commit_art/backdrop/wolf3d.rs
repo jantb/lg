@@ -24,6 +24,8 @@ const RESPAWN: u64 = 80;
 /// Ticks a guard's death takes, and how long a muzzle flash lasts.
 const DYING: u64 = 14;
 const FLASH: u64 = 3;
+/// Ticks the blast that ends it takes to clear from the eyes.
+const CLEARED_FLASH: f32 = 22.0;
 /// Ticks between shots the player can take, and between a guard's.
 const COOLDOWN: u64 = 14;
 const GUARD_COOLDOWN: u64 = 22;
@@ -177,6 +179,8 @@ struct World {
     /// The tick the player last fired on, and last took a hit on.
     fired: u64,
     hurt: u64,
+    /// The tick the place was cleared on, once the message has arrived.
+    cleared: Option<u64>,
 }
 
 impl World {
@@ -368,6 +372,7 @@ impl Sim for World {
             guards: Vec::new(),
             fired: 0,
             hurt: 0,
+            cleared: None,
         };
         for i in 0..GUARDS {
             let (x, y) = world.spawn();
@@ -400,7 +405,7 @@ impl Sim for World {
         self.rng = rng;
         for i in 0..self.guards.len() {
             match self.guards[i].died {
-                Some(died) if self.tick - died > DYING + RESPAWN => {
+                Some(died) if self.cleared.is_none() && self.tick - died > DYING + RESPAWN => {
                     let (x, y) = self.spawn();
                     let rank = Rank::of(self.rng.next());
                     self.guards[i] = Guard {
@@ -418,6 +423,24 @@ impl Sim for World {
         }
         self.face(dt);
         self.take_a_shot();
+    }
+
+    /// The room is cleared: whatever is left in it is caught in one blast in
+    /// front of the player, and nothing else comes.
+    fn finish(&mut self) {
+        let (px, py, pa) = (self.walker.x, self.walker.y, self.walker.view);
+        for i in 0..self.guards.len() {
+            let aim = pa + (i as f32 * 1.7).sin() * 0.35;
+            let d = 2.0 + i as f32 * 0.7;
+            let spot = (px + aim.cos() * d, py + aim.sin() * d);
+            if !self.map.solid(spot.0, spot.1) && self.sees((px, py), spot) {
+                self.guards[i].x = spot.0;
+                self.guards[i].y = spot.1;
+            }
+            self.guards[i].died = Some(self.tick);
+        }
+        self.fired = self.tick;
+        self.cleared = Some(self.tick);
     }
 
     fn draw(&self, _ms: u64, rows: usize, put: &mut dyn FnMut(usize, usize, char, Style)) {
@@ -492,6 +515,12 @@ impl Sim for World {
         if self.tick.saturating_sub(self.hurt) < 2 {
             frame.wash(Color::Rgb(180, 30, 30), 0.28);
         }
+        if let Some(cleared) = self.cleared {
+            let left = 1.0 - (self.tick - cleared) as f32 / CLEARED_FLASH;
+            if left > 0.0 {
+                frame.wash(Color::Rgb(255, 236, 180), 0.75 * left);
+            }
+        }
         let px = (frame.height() as f32 / 15.0).max(1.0);
         raycast::held(
             &mut frame,
@@ -509,15 +538,14 @@ thread_local! {
     static WORLDS: RefCell<Vec<World>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Draw the maze for `seed`, `width` by `height`, as it stands at `ms`.
+/// Draw the maze for `show`, `width` by `height`.
 pub(super) fn frame(
-    seed: usize,
+    show: Show<'_>,
     width: usize,
     height: usize,
-    ms: u64,
     put: &mut dyn FnMut(usize, usize, char, Style),
 ) {
-    super::grid::frame(&WORLDS, seed, width, height, ms, put)
+    super::grid::frame(&WORLDS, show, width, height, put)
 }
 
 #[cfg(test)]

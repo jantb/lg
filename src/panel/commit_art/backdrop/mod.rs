@@ -1,8 +1,9 @@
 //! The backdrops behind the mascot, one to a file: code raining down, a
 //! night sky, the diff scrolling past, a round of GLTron, a game of Snake,
 //! the trench run, and two first-person ones drawn by the raycaster in
-//! `raycast` — a Wolfenstein maze and a Doom base. A seed picks one and it
-//! stays for the whole wait.
+//! `raycast` — a Wolfenstein maze and a Doom base — and a row of Tetris
+//! boards. A seed picks one and it stays for the whole wait. Each has an
+//! ending of its own for when the first word of the message arrives.
 
 use super::*;
 
@@ -13,6 +14,7 @@ mod night;
 mod rain;
 mod raycast;
 mod snake;
+mod tetris;
 mod trench;
 mod tron;
 mod wolf3d;
@@ -37,9 +39,11 @@ pub(super) enum Backdrop {
     Wolf3D,
     /// A Doom base walked in the first person, in the dark.
     Doom,
+    /// Games of Tetris played side by side with blocks cut from the diff.
+    Tetris,
 }
 
-pub(super) const BACKDROPS: [Backdrop; 8] = [
+pub(super) const BACKDROPS: [Backdrop; 9] = [
     Backdrop::Rain,
     Backdrop::Night,
     Backdrop::Diff,
@@ -48,6 +52,7 @@ pub(super) const BACKDROPS: [Backdrop; 8] = [
     Backdrop::Trench,
     Backdrop::Wolf3D,
     Backdrop::Doom,
+    Backdrop::Tetris,
 ];
 
 impl Backdrop {
@@ -67,16 +72,18 @@ impl Backdrop {
             ..
         } = show;
         let t = ms as f32 / 1000.0;
+        let since = boom.map(|at| ms.saturating_sub(at) as f32 / 1000.0);
         let mut put = |x: usize, y: usize, c: char, style: Style| canvas.put(x, y, c, style);
         match self {
-            Backdrop::Rain => rain::draw_rain(canvas, width, ground, t),
-            Backdrop::Night => night::draw_night(canvas, width, ground, ms),
-            Backdrop::Diff => diff::draw_diff(canvas, feed, width, ground, t),
-            Backdrop::Tron => tron::frame(seed, width, ground, ms, &mut put),
-            Backdrop::Snake => snake::frame(seed, width, ground, ms, &mut put),
+            Backdrop::Rain => rain::draw_rain(canvas, show, width, ground),
+            Backdrop::Night => night::draw_night(canvas, seed, width, ground, ms, since),
+            Backdrop::Diff => diff::draw_diff(canvas, feed, width, ground, t, since),
+            Backdrop::Tron => tron::frame(show, width, ground, &mut put),
+            Backdrop::Snake => snake::frame(show, width, ground, &mut put),
             Backdrop::Trench => trench::frame(seed, width, ground, ms, boom, &mut put),
-            Backdrop::Wolf3D => wolf3d::frame(seed, width, ground, ms, &mut put),
-            Backdrop::Doom => doom::frame(seed, width, ground, ms, &mut put),
+            Backdrop::Wolf3D => wolf3d::frame(show, width, ground, &mut put),
+            Backdrop::Doom => doom::frame(show, width, ground, &mut put),
+            Backdrop::Tetris => tetris::frame(show, width, ground, &mut put),
         }
     }
 }

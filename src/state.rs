@@ -303,6 +303,10 @@ pub struct AppState {
     pub worktree_form: WorktreeForm,
     pub stash: StashForm,
     pub undo: UndoForm,
+    /// The effect for the change to the history made last, and the one to
+    /// start when the operation that is running succeeds.
+    pub git_effect: Option<GitEffect>,
+    pub git_effect_after: Option<GitEffectKind>,
     pub branch_view: BranchView,
     pub nested_repo_branch_view: BranchView,
 }
@@ -475,6 +479,8 @@ impl AppState {
             worktree_form: WorktreeForm::default(),
             stash: StashForm::default(),
             undo: UndoForm::default(),
+            git_effect: None,
+            git_effect_after: None,
             branch_view: BranchView::Local,
             nested_repo_branch_view: BranchView::Local,
         }

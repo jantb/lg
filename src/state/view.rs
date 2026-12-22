@@ -454,9 +454,19 @@ impl AppState {
         // screen repainting.
         self.decorative_animations
             && (self.modal != Modal::None
+                || self.running_git_effect().is_some()
                 || self.status.as_ref().is_some_and(|status| {
                     crate::ui::palette::status_animating(status.age_ms(), status.is_error)
                 }))
+    }
+
+    /// The effect to draw over the panes right now, if animations are on and
+    /// one has not run out.
+    pub fn running_git_effect(&self) -> Option<&GitEffect> {
+        self.git_effect.as_ref().filter(|effect| {
+            self.decorative_animations
+                && self.animation_ms.saturating_sub(effect.started_ms) < effect.lasts_ms()
+        })
     }
 
     /// Which set of keys the main pane is listening for right now.
@@ -529,5 +539,37 @@ mod cap_tests {
         assert!(kept[4].starts_with(DIFF_TRUNCATED_MARKER), "{capped}");
         assert!(kept[4].contains("4 more lines"), "{capped}");
         assert_eq!(kept.len(), 5);
+    }
+}
+
+/// Something done to the history that is shown happening, for a moment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitEffect {
+    pub kind: GitEffectKind,
+    /// On the animation clock.
+    pub started_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GitEffectKind {
+    /// The branch went back to somewhere it had been.
+    Rewind,
+    /// A commit was dropped from `row` of the list, where it read `text`.
+    Crumble {
+        sha: String,
+        row: usize,
+        text: String,
+    },
+}
+
+impl GitEffect {
+    pub const REWIND_MS: u64 = 750;
+    pub const CRUMBLE_MS: u64 = 800;
+
+    pub fn lasts_ms(&self) -> u64 {
+        match self.kind {
+            GitEffectKind::Rewind => Self::REWIND_MS,
+            GitEffectKind::Crumble { .. } => Self::CRUMBLE_MS,
+        }
     }
 }

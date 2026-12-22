@@ -149,6 +149,10 @@ fn draw(frame: &mut Frame, state: &AppState) -> Option<String> {
         panel::main::render(state, rects.main, frame, focused_pane == Pane::Main);
     }
 
+    if state.git_panes_visible() {
+        panel::git_fx::render(state, rects.commits, rects.main, frame);
+    }
+
     footer::draw(frame, rects.footer, state);
 
     match state.modal {

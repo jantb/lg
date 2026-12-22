@@ -11,6 +11,7 @@ pub mod details;
 pub mod environments;
 pub mod files;
 pub mod flow;
+pub mod git_fx;
 pub mod github;
 pub mod help;
 pub mod keys;

@@ -5,8 +5,8 @@ use lg::{app::HeadlessApp, state::Modal};
 use ratatui::backend::TestBackend;
 use std::time::{Duration, Instant};
 
-const BACKDROPS: [&str; 8] = [
-    "rain", "night", "diff", "tron", "snake", "trench", "wolf3d", "doom",
+const BACKDROPS: [&str; 9] = [
+    "rain", "night", "diff", "tron", "snake", "trench", "wolf3d", "doom", "tetris",
 ];
 
 fn app(w: u16, h: u16) -> HeadlessApp<TestBackend> {

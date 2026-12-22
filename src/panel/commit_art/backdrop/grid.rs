@@ -247,6 +247,28 @@ impl Explosion {
     }
 }
 
+/// Put a picture of half-height pixels, `width` across, into cells: two
+/// pixels to a cell, one above the other, and nothing where there is none.
+pub(super) fn half_blocks(
+    pixels: &[Option<Color>],
+    width: usize,
+    put: &mut dyn FnMut(usize, usize, char, Style),
+) {
+    for (y, rows) in pixels.chunks(width * 2).enumerate() {
+        for x in 0..width {
+            let top = rows.get(x).copied().flatten();
+            let bottom = rows.get(width + x).copied().flatten();
+            let style = Style::default();
+            match (top, bottom) {
+                (Some(top), Some(bottom)) => put(x, y, '\u{2580}', style.fg(top).bg(bottom)),
+                (Some(top), None) => put(x, y, '\u{2580}', style.fg(top)),
+                (None, Some(bottom)) => put(x, y, '\u{2584}', style.fg(bottom)),
+                (None, None) => {}
+            }
+        }
+    }
+}
+
 /// Whether any of `explosions` is still burning over a cell.
 pub(super) fn burning(explosions: &[Explosion], x: usize, y: usize) -> bool {
     explosions.iter().any(|e| e.covers(x, y))
@@ -266,6 +288,11 @@ pub(super) trait Sim: Sized + 'static {
     fn key(&self) -> (usize, usize);
     fn tick(&self) -> u64;
     fn step(&mut self);
+    /// Take in the diff on show, once, before the first step.
+    fn read(&mut self, _feed: &Feed) {}
+    /// The first word of the message has arrived: end on a high note. Called
+    /// once, between two steps.
+    fn finish(&mut self);
     /// Draw the world into `height` rows.
     fn draw(&self, ms: u64, height: usize, put: &mut dyn FnMut(usize, usize, char, Style));
 }
@@ -294,8 +321,8 @@ const KEPT: usize = 16;
 /// rather than caught up: a long pause is not worth a stall.
 const MAX_CATCH_UP: u64 = 400;
 
-/// Draw the simulation for `seed`, `width` by `height`, as it stands at
-/// `ms`, keeping it in `store` between frames. A frame is a pure function of
+/// Draw the simulation for `show`, `width` by `height`, as it stands at
+/// its clock, keeping it in `store` between frames. A frame is a pure function of
 /// clock and seed only if the simulation that got there is the same one
 /// every time, so it is stepped forward to the clock rather than rebuilt.
 /// The clock is expected to run forward: a call for an earlier `ms` than
@@ -303,16 +330,19 @@ const MAX_CATCH_UP: u64 = 400;
 /// the world that is running is drawn into the rows there are.
 pub(super) fn frame<S: Sim>(
     store: &'static LocalKey<RefCell<Vec<S>>>,
-    seed: usize,
+    show: Show<'_>,
     width: usize,
     height: usize,
-    ms: u64,
     put: &mut dyn FnMut(usize, usize, char, Style),
 ) {
     if width < 8 || height < 3 {
         return;
     }
+    let Show { seed, ms, .. } = show;
     let target = ms / S::TICK_MS;
+    // The tick after the one the word arrived in: that one may have been
+    // stepped to already, by a frame drawn before anyone knew.
+    let finish = show.boom.map(|at| at / S::TICK_MS + 1);
     store.with_borrow_mut(|sims| {
         let same = |s: &S| s.key() == (seed, width);
         let stale = |s: &S| s.tick() > target || target - s.tick() > MAX_CATCH_UP;
@@ -323,14 +353,32 @@ pub(super) fn frame<S: Sim>(
                 if sims.len() >= KEPT {
                     sims.remove(0);
                 }
-                sims.push(S::new(seed, width, height, target));
+                let mut sim = S::new(seed, width, height, target);
+                sim.read(show.feed);
+                sims.push(sim);
                 sims.len() - 1
             }
         };
         let sim = &mut sims[index];
         while sim.tick() < target {
             sim.step();
+            if finish == Some(sim.tick()) {
+                sim.finish();
+            }
         }
         sim.draw(ms, height, put);
     });
+}
+
+/// A show with no diff behind it, for the games' own tests.
+#[cfg(test)]
+pub(super) fn show_at(seed: usize, ms: u64) -> Show<'static> {
+    static EMPTY: std::sync::OnceLock<Feed> = std::sync::OnceLock::new();
+    Show {
+        lang: Language::Other,
+        seed,
+        ms,
+        feed: EMPTY.get_or_init(Feed::default),
+        boom: None,
+    }
 }

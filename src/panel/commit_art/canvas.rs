@@ -81,7 +81,7 @@ pub(super) fn cell(c: char) -> char {
 }
 
 /// A small, fast, deterministic hash for scattering stars, rain and glyphs.
-pub(super) fn hash(a: usize, b: usize) -> u64 {
+pub(in crate::panel) fn hash(a: usize, b: usize) -> u64 {
     let mut h = (a as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
         ^ (b as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     h ^= h >> 31;
@@ -90,7 +90,7 @@ pub(super) fn hash(a: usize, b: usize) -> u64 {
 }
 
 /// A colour scaled towards black by `k` in 0..=1.
-pub(super) fn dim(color: Color, k: f32) -> Color {
+pub(in crate::panel) fn dim(color: Color, k: f32) -> Color {
     match color {
         Color::Rgb(r, g, b) => Color::Rgb(
             (r as f32 * k) as u8,

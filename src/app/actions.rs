@@ -69,7 +69,9 @@ impl App {
                 move || crate::git::reword_commit(&sha, &message),
             ),
             PendingAction::DropCommit { sha } => {
+                let effect = self.crumbling(&sha);
                 self.replay_commit("dropping commit", move || crate::git::drop_commit(&sha));
+                self.show_when_done("dropping commit", effect);
             }
             PendingAction::MoveCommit { sha, way } => {
                 spawn_operation(
@@ -83,6 +85,7 @@ impl App {
                 self.replay_commit("going back", move || {
                     crate::git::go_back(&head, &sha, files)
                 });
+                self.show_when_done("going back", Some(crate::state::GitEffectKind::Rewind));
             }
             PendingAction::RevertCommit { sha } => self.replay_commit("reverting", move || {
                 Ok(last_line_or(&crate::git::revert_commit(&sha)?, "reverted"))
@@ -482,6 +485,34 @@ impl App {
         F: FnOnce() -> Result<String> + Send + 'static,
     {
         spawn_operation(&mut self.state, label, OperationKind::WorkingTree, work);
+    }
+
+    /// The row of commit `sha` falling to dust.
+    fn crumbling(&self, sha: &str) -> Option<crate::state::GitEffectKind> {
+        let commits = &self.state.commits;
+        let row = commits.iter().position(|commit| commit.sha == sha)?;
+        let commit = &commits[row];
+        Some(crate::state::GitEffectKind::Crumble {
+            sha: commit.sha.clone(),
+            row,
+            text: format!(
+                "{} {:<2} \u{25ef} {}",
+                commit.sha, commit.author_short, commit.subject
+            ),
+        })
+    }
+
+    /// Show `effect` once the operation called `label` has succeeded, unless
+    /// it was turned away because another one is running.
+    fn show_when_done(&mut self, label: &str, effect: Option<crate::state::GitEffectKind>) {
+        let started = self
+            .state
+            .operation_job
+            .as_ref()
+            .is_some_and(|job| job.label == label);
+        if started {
+            self.state.git_effect_after = effect;
+        }
     }
 
     fn stash_operation<F>(&mut self, label: &'static str, work: F)

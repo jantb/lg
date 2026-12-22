@@ -26,6 +26,7 @@ mod plan;
 mod stream;
 use backdrop::*;
 use canvas::*;
+pub(in crate::panel) use canvas::{dim, hash};
 pub use feed::Feed;
 use feed::*;
 use plan::*;

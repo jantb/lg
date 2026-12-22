@@ -4,7 +4,9 @@
 //! one sets out. A big enough sky gets two snakes, and then each is an
 //! obstacle to the other. The simulation is deterministic from its seed and
 //! runs on a fixed tick, so any frame is the same picture whoever draws it;
-//! food glows and explosions burn on the millisecond clock between ticks.
+//! food glows, explosions burn and the snake glides from square to square on
+//! the millisecond clock between ticks. The squares are half a cell tall, so
+//! they are as wide as they are high.
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -12,10 +14,7 @@ use std::collections::VecDeque;
 use super::grid::{self, Dir, Explosion, Rng, Sim};
 use super::*;
 
-/// Milliseconds between simulation steps. A snake moving sideways covers
-/// one cell a tick; one moving up or down covers one every other tick, as a
-/// cell is twice as tall as it is wide and the speed on screen should not
-/// depend on the heading.
+/// Milliseconds between simulation steps; a snake covers a square in each.
 pub(super) const TICK_MS: u64 = 80;
 /// Ticks before a dead snake is replaced.
 const RESPAWN_TICKS: u64 = 20;
@@ -31,7 +30,6 @@ const MAX_LEN: usize = 60;
 
 const HEAD: Color = Color::Rgb(200, 255, 200);
 const BODY: Color = Color::Rgb(60, 235, 110);
-const FOOD_GLYPHS: [char; 3] = ['*', '$', '+'];
 const FOOD_COLORS: [Color; 3] = [
     Color::Rgb(255, 235, 90),
     Color::Rgb(255, 120, 200),
@@ -52,6 +50,8 @@ struct Snake {
     dir: Dir,
     /// Cells still to grow: the tail stays put this many moves.
     grow: u32,
+    /// The square the tail has just left, still fading.
+    left: Option<(usize, usize)>,
 }
 
 /// One pit and everything in it.
@@ -73,6 +73,7 @@ impl Sim for Pit {
     const TICK_MS: u64 = TICK_MS;
 
     fn new(seed: usize, width: usize, height: usize, tick: u64) -> Self {
+        let height = height * 2;
         let area = width * height;
         let mut pit = Self {
             seed,
@@ -80,11 +81,11 @@ impl Sim for Pit {
             height,
             tick,
             cells: vec![Cell::Empty; area],
-            snakes: vec![None; (area / 1_500).clamp(1, 2)],
+            snakes: vec![None; (area / 1_800).clamp(1, 2)],
             explosions: Vec::new(),
             respawns: Vec::new(),
             rng: Rng::new(seed),
-            food_target: (area / 250).clamp(3, 12),
+            food_target: (area / 300).clamp(3, 12),
         };
         for i in 0..pit.snakes.len() {
             pit.spawn(i);
@@ -111,56 +112,68 @@ impl Sim for Pit {
             let Some(dir) = self.steer(id) else {
                 continue;
             };
-            if !dir.horizontal() && self.tick % 2 == 1 {
-                // Vertical moves are half as frequent; see TICK_MS.
-                continue;
-            }
             self.slither(id, dir);
         }
         self.replenish_food();
     }
 
-    fn draw(&self, ms: u64, height: usize, put: &mut dyn FnMut(usize, usize, char, Style)) {
-        let mut grounded = grid::grounded(self.height, height, put);
-        let put = &mut grounded;
-        let t = ms as f32 / 1000.0;
-        for y in 0..self.height {
-            for x in 0..self.width {
-                match self.at(x, y) {
-                    Cell::Empty => {}
-                    Cell::Snake(id) => {
-                        let Some(snake) = self.snakes[id].as_ref() else {
-                            continue;
-                        };
-                        let index = snake
-                            .body
-                            .iter()
-                            .position(|&p| p == (x, y))
-                            .unwrap_or(snake.body.len());
-                        let (glyph, style) = if index == 0 {
-                            ('@', Style::default().fg(HEAD).add_modifier(Modifier::BOLD))
-                        } else {
-                            let fade = 1.0 - 0.5 * (index as f32 / snake.body.len().max(1) as f32);
-                            let glyph = if index % 2 == 0 { 'o' } else { '=' };
-                            (glyph, Style::default().fg(dim(BODY, fade)))
-                        };
-                        put(x, y, glyph, style);
-                    }
-                    Cell::Food(kind) => {
-                        let kind = kind as usize % FOOD_GLYPHS.len();
-                        let phase = (x * 7 + y * 13) as f32;
-                        let pulse = 0.65 + 0.35 * (t * 4.0 + phase).sin();
-                        let mut style = Style::default().fg(dim(FOOD_COLORS[kind], pulse));
-                        if pulse > 0.9 {
-                            style = style.add_modifier(Modifier::BOLD);
-                        }
-                        put(x, y, FOOD_GLYPHS[kind], style);
-                    }
-                }
+    /// Every snake comes apart into food where it lay, for the next one to
+    /// find.
+    fn finish(&mut self) {
+        for id in 0..self.snakes.len() {
+            let Some(snake) = self.snakes[id].as_ref() else {
+                continue;
+            };
+            let body = snake.body.clone();
+            self.kill(id);
+            for (i, (x, y)) in body.into_iter().enumerate() {
+                self.set(x, y, Cell::Food((i % FOOD_COLORS.len()) as u8));
             }
         }
+    }
+
+    fn draw(&self, ms: u64, height: usize, put: &mut dyn FnMut(usize, usize, char, Style)) {
+        let rows = self.height / 2;
+        let mut grounded = grid::grounded(rows, height, put);
+        let put = &mut grounded;
+        let t = ms as f32 / 1000.0;
+        let mut pixels: Vec<Option<Color>> = vec![None; self.cells.len()];
+        for (i, cell) in self.cells.iter().enumerate() {
+            if let Cell::Food(kind) = cell {
+                let phase = (i % 97) as f32;
+                let pulse = 0.65 + 0.35 * (t * 4.0 + phase).sin();
+                pixels[i] = Some(dim(FOOD_COLORS[*kind as usize % FOOD_COLORS.len()], pulse));
+            }
+        }
+        // How far into its step the snake is: the head comes up in the square
+        // it is entering as the tail goes out in the one it left.
+        let into = (ms % TICK_MS) as f32 / TICK_MS as f32;
+        for snake in self.snakes.iter().flatten() {
+            let mut paint =
+                |(x, y): (usize, usize), color| pixels[y * self.width + x] = Some(color);
+            let len = snake.body.len().max(1) as f32;
+            if let Some(left) = snake.left {
+                paint(left, dim(BODY, 0.4 * (1.0 - into)));
+            }
+            for (i, &at) in snake.body.iter().enumerate().rev() {
+                let fade = 1.0 - 0.6 * (i as f32 / len);
+                // A band of light runs down the body, head to tail.
+                let sheen = 0.5 + 0.5 * (i as f32 * 0.7 - t * 9.0).sin();
+                paint(
+                    at,
+                    match i {
+                        0 => dim(HEAD, 0.45 + 0.55 * into),
+                        1 => HEAD,
+                        _ => dim(mix(BODY, HEAD, sheen * 0.35), fade),
+                    },
+                );
+            }
+        }
+        // The food under a dead snake has just been put there; it shows as
+        // the bursts over it go out.
+        grid::half_blocks(&pixels, self.width, put);
         for e in &self.explosions {
-            e.draw(ms, TICK_MS, self.width, self.height, put);
+            e.draw(ms, TICK_MS, self.width, rows, put);
         }
     }
 }
@@ -195,7 +208,7 @@ impl Pit {
     }
 
     fn burning(&self, x: usize, y: usize) -> bool {
-        grid::burning(&self.explosions, x, y)
+        grid::burning(&self.explosions, x, y / 2)
     }
 
     /// A random open cell with room around it, for a snake to start in.
@@ -238,7 +251,12 @@ impl Pit {
             for &(bx, by) in &body {
                 self.set(bx, by, Cell::Snake(id));
             }
-            self.snakes[id] = Some(Snake { body, dir, grow: 0 });
+            self.snakes[id] = Some(Snake {
+                body,
+                dir,
+                grow: 0,
+                left: None,
+            });
             return;
         }
     }
@@ -254,7 +272,7 @@ impl Pit {
                 let x = self.rng.below(self.width);
                 let y = self.rng.below(self.height);
                 if self.at(x, y) == Cell::Empty && !self.burning(x, y) {
-                    let kind = self.rng.below(FOOD_GLYPHS.len()) as u8;
+                    let kind = self.rng.below(FOOD_COLORS.len()) as u8;
                     self.set(x, y, Cell::Food(kind));
                     break;
                 }
@@ -354,7 +372,7 @@ impl Pit {
             return;
         };
         let ate = matches!(self.at(nx, ny), Cell::Food(_));
-        let longest = (self.width * self.height / 20).clamp(8, MAX_LEN);
+        let longest = (self.width * self.height / 40).clamp(8, MAX_LEN);
         let Some(snake) = self.snakes[id].as_mut() else {
             return;
         };
@@ -369,6 +387,7 @@ impl Pit {
         } else {
             snake.body.pop_back()
         };
+        snake.left = tail;
         // The tail is cleared before the head is drawn, so a head that has
         // just taken the tail's cell is not wiped out by it.
         if let Some((tx, ty)) = tail {
@@ -387,7 +406,7 @@ impl Pit {
             self.set(x, y, Cell::Empty);
             self.explosions.push(Explosion {
                 x,
-                y,
+                y: y / 2,
                 start: self.tick + (i as u64 / 3).min(4),
                 radius: if i == 0 { 1.5 } else { 0.6 },
             });
@@ -417,15 +436,14 @@ thread_local! {
     static PITS: RefCell<Vec<Pit>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Draw the game for `seed`, `width` by `height`, as it stands at `ms`.
+/// Draw the game for `show`, `width` by `height`.
 pub(super) fn frame(
-    seed: usize,
+    show: Show<'_>,
     width: usize,
     height: usize,
-    ms: u64,
     put: &mut dyn FnMut(usize, usize, char, Style),
 ) {
-    grid::frame(&PITS, seed, width, height, ms, put)
+    grid::frame(&PITS, show, width, height, put)
 }
 
 #[cfg(test)]
@@ -482,7 +500,7 @@ mod tests {
     #[test]
     fn a_dead_snake_is_cleared_and_replaced() {
         for seed in 0..6 {
-            let mut pit = Pit::new(seed, 60, 10, 0);
+            let mut pit = Pit::new(seed, 30, 10, 0);
             let mut died = None;
             for _ in 0..3_000 {
                 pit.step();
@@ -536,13 +554,20 @@ mod tests {
     fn the_same_seed_and_clock_draw_the_same_frame() {
         let mut a = Vec::new();
         let mut b = Vec::new();
-        frame(7, 80, 14, 3_000, &mut |x, y, c, s| a.push((x, y, c, s)));
-        frame(7, 80, 14, 3_000, &mut |x, y, c, s| b.push((x, y, c, s)));
+        frame(grid::show_at(7, 3_000), 80, 14, &mut |x, y, c, s| {
+            a.push((x, y, c, s))
+        });
+        frame(grid::show_at(7, 3_000), 80, 14, &mut |x, y, c, s| {
+            b.push((x, y, c, s))
+        });
         assert_eq!(a, b);
         let mut later = Vec::new();
-        frame(7, 80, 14, 3_000 + TICK_MS * 3, &mut |x, y, c, s| {
-            later.push((x, y, c, s))
-        });
+        frame(
+            grid::show_at(7, 3_000 + TICK_MS * 3),
+            80,
+            14,
+            &mut |x, y, c, s| later.push((x, y, c, s)),
+        );
         assert_ne!(a, later, "three ticks on, things have moved");
         assert!(!a.is_empty());
     }

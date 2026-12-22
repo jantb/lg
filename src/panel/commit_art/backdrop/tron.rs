@@ -24,6 +24,8 @@ pub(super) const TICK_MS: u64 = 70;
 const WALL_FADE_TICKS: u64 = 8;
 /// Ticks between the round being decided and the next one starting.
 const ROUND_OVER_TICKS: u64 = 28;
+/// The same when the message arriving is what decided it: a longer lap.
+const VICTORY_LAP_TICKS: u64 = 70;
 /// How far the flood fill behind a rider's decision reaches. Enough to tell
 /// a dead end from open ground; not so far that every option looks alike.
 const LOOKAHEAD_ROOM: usize = 160;
@@ -85,6 +87,9 @@ pub(super) struct Arena {
     explosions: Vec<Explosion>,
     /// The tick the next round starts, once this one is decided.
     next_round: Option<u64>,
+    /// The rider the arriving message made the winner, riding in every colour
+    /// at once until the next round.
+    victor: Option<usize>,
     rng: Rng,
     riders: usize,
 }
@@ -104,6 +109,7 @@ impl Sim for Arena {
             ghosts: Vec::new(),
             explosions: Vec::new(),
             next_round: None,
+            victor: None,
             rng: Rng::new(seed),
             riders: (area / 500).clamp(2, COLORS.len()),
         };
@@ -137,6 +143,30 @@ impl Sim for Arena {
         }
     }
 
+    /// Everyone but the rider holding the most ground goes up at once, and
+    /// that one has the arena to itself for a lap.
+    fn finish(&mut self) {
+        let mut ground = vec![0; self.bikes.len()];
+        for cell in &self.cells {
+            if let Cell::Wall { rider, .. } = cell {
+                ground[*rider] += 1;
+            }
+        }
+        let Some(victor) = (0..self.bikes.len())
+            .filter(|&i| self.bikes[i].alive)
+            .max_by_key(|&i| ground[i])
+        else {
+            return;
+        };
+        for i in 0..self.bikes.len() {
+            if i != victor && self.bikes[i].alive {
+                self.crash(i);
+            }
+        }
+        self.victor = Some(victor);
+        self.next_round = Some(self.tick + VICTORY_LAP_TICKS);
+    }
+
     fn draw(&self, ms: u64, height: usize, put: &mut dyn FnMut(usize, usize, char, Style)) {
         let mut grounded = grid::grounded(self.height, height, put);
         let put = &mut grounded;
@@ -150,12 +180,19 @@ impl Sim for Arena {
                 Style::default().fg(dim(COLORS[g.color], left)),
             );
         }
+        let color_at = |rider: usize, x: usize, y: usize| {
+            if self.victor == Some(rider) {
+                hue(ms as f32 / 900.0 - (x + y * 2) as f32 / 40.0)
+            } else {
+                COLORS[self.bikes[rider].color]
+            }
+        };
         for y in 0..self.height {
             for x in 0..self.width {
                 match self.at(x, y) {
                     Cell::Empty => {}
                     Cell::Wall { rider, glyph } => {
-                        let color = COLORS[self.bikes[rider].color];
+                        let color = color_at(rider, x, y);
                         put(x, y, glyph, Style::default().fg(dim(color, 0.7)));
                     }
                     Cell::Bike(rider) => {
@@ -165,7 +202,7 @@ impl Sim for Arena {
                             y,
                             bike.dir.arrow(),
                             Style::default()
-                                .fg(COLORS[bike.color])
+                                .fg(color_at(rider, x, y))
                                 .add_modifier(Modifier::BOLD),
                         );
                     }
@@ -242,6 +279,7 @@ impl Arena {
         self.cells.fill(Cell::Empty);
         self.bikes.clear();
         self.next_round = None;
+        self.victor = None;
         let mut colors: Vec<usize> = (0..COLORS.len()).collect();
         for i in (1..colors.len()).rev() {
             let j = self.rng.below(i + 1);
@@ -396,15 +434,14 @@ thread_local! {
     static ARENAS: RefCell<Vec<Arena>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Draw the round for `seed`, `width` by `height`, as it stands at `ms`.
+/// Draw the round for `show`, `width` by `height`.
 pub(super) fn frame(
-    seed: usize,
+    show: Show<'_>,
     width: usize,
     height: usize,
-    ms: u64,
     put: &mut dyn FnMut(usize, usize, char, Style),
 ) {
-    grid::frame(&ARENAS, seed, width, height, ms, put)
+    grid::frame(&ARENAS, show, width, height, put)
 }
 
 #[cfg(test)]
@@ -528,13 +565,20 @@ mod tests {
     fn the_same_seed_and_clock_draw_the_same_frame() {
         let mut a = Vec::new();
         let mut b = Vec::new();
-        frame(7, 80, 14, 3_000, &mut |x, y, c, s| a.push((x, y, c, s)));
-        frame(7, 80, 14, 3_000, &mut |x, y, c, s| b.push((x, y, c, s)));
+        frame(grid::show_at(7, 3_000), 80, 14, &mut |x, y, c, s| {
+            a.push((x, y, c, s))
+        });
+        frame(grid::show_at(7, 3_000), 80, 14, &mut |x, y, c, s| {
+            b.push((x, y, c, s))
+        });
         assert_eq!(a, b);
         let mut later = Vec::new();
-        frame(7, 80, 14, 3_000 + TICK_MS * 3, &mut |x, y, c, s| {
-            later.push((x, y, c, s))
-        });
+        frame(
+            grid::show_at(7, 3_000 + TICK_MS * 3),
+            80,
+            14,
+            &mut |x, y, c, s| later.push((x, y, c, s)),
+        );
         assert_ne!(a, later, "three ticks on, things have moved");
         assert!(!a.is_empty());
     }
@@ -543,17 +587,17 @@ mod tests {
     fn a_shorter_box_shows_the_same_round_going_on() {
         let seed = 11;
         let mut before = Vec::new();
-        frame(seed, 80, 14, 5_000, &mut |x, y, c, s| {
+        frame(grid::show_at(seed, 5_000), 80, 14, &mut |x, y, c, s| {
             before.push((x, y, c, s))
         });
         // Two lines of message land above the scene, taking two rows off it.
         let later = 5_000 + TICK_MS * 3;
         let mut shorter = Vec::new();
-        frame(seed, 80, 12, later, &mut |x, y, c, s| {
+        frame(grid::show_at(seed, later), 80, 12, &mut |x, y, c, s| {
             shorter.push((x, y, c, s))
         });
         let mut full = Vec::new();
-        frame(seed, 80, 14, later, &mut |x, y, c, s| {
+        frame(grid::show_at(seed, later), 80, 14, &mut |x, y, c, s| {
             full.push((x, y, c, s))
         });
         let expected: Vec<_> = full

@@ -78,7 +78,9 @@ agents safely.
 - **Scoped configuration.** Settings live at user, repository or worktree scope
   and are editable from a Settings screen or with `lg config`.
 - **Some fun.** While the model is thinking, the commit panel draws an animated
-  scene. Animations can be turned off.
+  scene cut from your diff, which has an ending for when the message arrives.
+  Dropping a commit and undoing are shown happening, for under a second.
+  Animations can be turned off.
 
 ## Usage
 

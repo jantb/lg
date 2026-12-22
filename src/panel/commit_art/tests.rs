@@ -519,14 +519,51 @@ fn the_doom_base_is_darker_than_the_wolfenstein_maze() {
 
 #[test]
 fn the_snake_backdrop_has_a_snake_and_food_above_the_mascot() {
-    let sky = sky_after_a_wait(Backdrop::Snake);
-    assert!(sky.contains('@'), "the snake is out:\n{sky}");
+    let sky = sky_cells_after_a_wait(Backdrop::Snake);
+    let inks: Vec<Color> = sky.iter().flat_map(|c| [c.1, c.2]).flatten().collect();
+    let has = |wanted: fn(u8, u8, u8) -> bool| {
+        inks.iter()
+            .any(|c| matches!(c, Color::Rgb(r, g, b) if wanted(*r, *g, *b)))
+    };
+    assert!(has(|r, g, b| g > 90 && g > r && g > b), "the snake is out");
     assert!(
-        sky.contains(['$', '*', '+']),
-        "and there is food about:\n{sky}"
+        has(|r, g, b| r > 120 && (g > r / 2) != (b > r / 2)),
+        "and there is food about"
     );
-    assert!(
-        !sky.contains(['>', '<', '^', 'v']),
-        "no light cycles in snake:\n{sky}"
-    );
+}
+
+/// The message arriving is an event in every sky: moments later it looks
+/// unlike the same wait with nothing having come yet.
+#[test]
+fn every_backdrop_ends_when_the_message_arrives() {
+    let feed = Feed::from_diff(AWKWARD_DIFF);
+    for (seed, backdrop) in BACKDROPS.iter().enumerate() {
+        let run = |boom: Option<u64>| {
+            let mut last = Vec::new();
+            for ms in (0..9_000).step_by(50) {
+                let show = Show {
+                    lang: Language::Rust,
+                    seed,
+                    ms,
+                    feed: &feed,
+                    boom: boom.filter(|&at| at <= ms),
+                };
+                last = scene(show, 120, 36, false);
+            }
+            last.truncate(12);
+            last
+        };
+        assert_ne!(run(None), run(Some(8_300)), "{backdrop:?}");
+    }
+}
+
+#[test]
+fn the_rain_is_made_of_the_diff() {
+    let feed = Feed::from_diff("diff --git a/x b/x\n@@ -1 +1 @@\n+\u{3a9}\u{3a9}\u{3a9}\u{3a9}\n");
+    let rain = Show {
+        feed: &feed,
+        ..show(Language::Rust, 0, 3_000)
+    };
+    let sky = text_of(&scene(rain, 120, 34, false)[..10]);
+    assert!(sky.contains('\u{3a9}'), "{sky}");
 }

@@ -351,6 +351,14 @@ impl App {
         self.state.defer_thread_join(job.handle.take());
         self.state.current_branch_releases_ref = None;
         let succeeded = matches!(msg, OperationMsg::Done(_));
+        if let Some(kind) = self.state.git_effect_after.take()
+            && succeeded
+        {
+            self.state.git_effect = Some(crate::state::GitEffect {
+                kind,
+                started_ms: self.state.animation_ms,
+            });
+        }
         match msg {
             OperationMsg::Done(s) => {
                 if !matches!(self.state.modal, Modal::Conflict) {
