@@ -41,7 +41,7 @@ pub use release::{flow_release_current, flow_release_current_with_progress};
 pub use safety::is_safety_ref;
 
 use branch::restore_stash_after_failed_checkout;
-use conflict::{merge_or_rebase_in_progress, stopped_on};
+use conflict::{merge_or_rebase_in_progress, operation_in_progress};
 use safety::*;
 pub(super) use stash::remember_stash_for_conflict;
 use stash::*;

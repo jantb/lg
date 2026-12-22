@@ -64,7 +64,7 @@ pub(super) fn restore_auto_stash_after_failure(
 }
 
 /// Where a stopped flow notes its stash, in the checkout's own git directory:
-/// the stash commit and the commit the flow stopped on. The conflict can
+/// the stash commit and the operation it waits for. The conflict can
 /// outlive this run of lg, and other stashes of lg's may be lying around.
 const CONFLICT_STASH_FILE: &str = "lg-conflict-stash";
 
@@ -82,7 +82,7 @@ fn conflict_stash_file() -> Option<PathBuf> {
 /// Note that the stash with commit `stash` belongs to the conflict the
 /// checkout is stopped on now, for finishing that conflict to bring it back.
 pub(crate) fn remember_stash_for_conflict(stash: &str) {
-    if let (Some(file), Some(on)) = (conflict_stash_file(), stopped_on()) {
+    if let (Some(file), Some(on)) = (conflict_stash_file(), operation_in_progress()) {
         // Without the note the stash is still in the list, as the error says.
         let _ = std::fs::write(file, format!("{stash} {on}\n"));
     }
@@ -94,16 +94,36 @@ pub(super) fn stash_of_this_conflict() -> Option<String> {
     let note = std::fs::read_to_string(conflict_stash_file()?).ok()?;
     let (stash, on) = note.trim().split_once(' ')?;
     // Nothing in progress is a resolution committed by hand.
-    let is_this_one = stopped_on().is_none_or(|now| now == on);
+    let is_this_one = operation_in_progress().is_none_or(|now| now == on);
     is_this_one.then(|| stash.to_string())
 }
 
 pub(super) fn restore_stash_of_conflict(stash: &str) -> String {
-    if let Some(file) = conflict_stash_file() {
-        let _ = std::fs::remove_file(file);
+    forget_stash_of_conflict();
+    if let Some(branch) = stashed_on(stash)
+        && head_branch().ok().as_ref() != Some(&branch)
+    {
+        return format!(
+            "your uncommitted changes were made on {branch} and are still in the stash; check it out and pop them there"
+        );
     }
     match crate::git::stash_pop(stash) {
         Ok(done) => format!("restored your uncommitted changes ({done})"),
         Err(err) => format!("could not restore your uncommitted changes: {err:#}"),
     }
+}
+
+/// The note is about a conflict that is over, however it ended.
+pub(super) fn forget_stash_of_conflict() {
+    if let Some(file) = conflict_stash_file() {
+        let _ = std::fs::remove_file(file);
+    }
+}
+
+/// The branch a stash was made on, which git writes into its message.
+fn stashed_on(stash: &str) -> Option<String> {
+    let out = run(&["log", "-1", "--format=%s", stash]).ok()?;
+    let subject = String::from_utf8_lossy(&out.stdout);
+    let (branch, _) = subject.strip_prefix("On ")?.split_once(": ")?;
+    (branch != "(no branch)").then(|| branch.to_string())
 }

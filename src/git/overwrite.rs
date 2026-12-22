@@ -6,17 +6,36 @@ use anyhow::Result;
 
 use super::{checked_output, git_command, run, run_combined};
 
-/// Refuse when moving the checkout to `sha` would write over such a file. A
-/// rebase onto `sha` goes there first, and is asked about here too.
+/// Refuse when moving the checkout to `sha` would write over such a file.
 pub(super) fn refuse_going_to(sha: &str) -> Result<()> {
     refuse(in_the_way(sha, |_| true)?)
 }
 
-/// The same for a move that is meant to throw away whatever git lists as
+/// Refuse when rebasing onto `upstream` would. A rebase goes there first,
+/// unless it has nothing to do.
+pub(super) fn refuse_rebasing_onto(upstream: &str) -> Result<()> {
+    if run(&["merge-base", "--is-ancestor", upstream, "HEAD"]).is_ok() {
+        return Ok(());
+    }
+    refuse_going_to(upstream)
+}
+
+/// The same as [`refuse_going_to`] for a move that is meant to throw away whatever git lists as
 /// untracked: only an ignored file, which it never listed, is in the way.
 pub(super) fn refuse_discarding_to(sha: &str) -> Result<()> {
     refuse(in_the_way(sha, |path| {
-        run(&["check-ignore", "-q", "--", &format!("./{path}")]).is_ok()
+        // Asked of what is in it, for a folder that is itself not ignored.
+        run(&[
+            "--literal-pathspecs",
+            "ls-files",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "-z",
+            "--",
+            path,
+        ])
+        .is_ok_and(|out| !out.stdout.is_empty())
     })?)
 }
 

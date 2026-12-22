@@ -185,7 +185,7 @@ fn create_feature_branch(
     let configured_remote = crate::preferences::remote();
     run(&["fetch"])?;
     let start_point = if current_branch == configured_base.as_str() {
-        crate::git::overwrite::refuse_going_to("@{u}")?;
+        crate::git::overwrite::refuse_rebasing_onto("@{u}")?;
         run(&["pull", "--rebase"])?;
         configured_base.as_str().to_string()
     } else {

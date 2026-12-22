@@ -617,3 +617,215 @@ fn a_discard_refused_over_an_ignored_file_discards_nothing() {
     discard().unwrap();
     assert!(!at.join("loose").exists());
 }
+
+#[test]
+fn a_discard_keeps_a_folder_with_an_ignored_file_where_a_file_would_go() {
+    let (dir, _origin) = repo_with_origin();
+    let at = dir.path();
+    commit(at, "a", "a file\n");
+    git_ok(at, &["push"]);
+    git_ok(at, &["reset", "--hard", "HEAD~1"]);
+    write(at, ".git/info/exclude", "secret\n");
+    write(at, "a/secret", "mine\n");
+    let done = with_repo(at, || lg::git::flow_discard_checkout_from_remote("main"));
+    assert_eq!(read(at, "a/secret"), "mine\n");
+    assert!(done.is_err());
+}
+
+#[test]
+fn an_untracked_file_does_not_stop_a_flow_with_nothing_to_pull() {
+    let (dir, _origin) = repo_with_origin();
+    let at = dir.path();
+    commit(at, ".env", "shared\n");
+    git_ok(at, &["push"]);
+    git_ok(at, &["rm", "--cached", ".env"]);
+    commit(at, ".gitignore", ".env\n");
+    write(at, ".env", "mine\n");
+    with_repo(at, lg::git::flow_merge_main_into_all_local_branches).unwrap();
+    with_repo(at, || lg::git::flow_create_feature_branch("main", "feat/g")).unwrap();
+    assert_eq!(read(at, ".env"), "mine\n");
+}
+
+/// `topic` with two commits that both conflict with main.
+fn two_conflicting_commits() -> TempDir {
+    let dir = repo();
+    let at = dir.path();
+    commit(at, "other.txt", "one\n");
+    git_ok(at, &["checkout", "-b", "topic"]);
+    commit(at, "notes.txt", "topic\n");
+    commit(at, "other.txt", "topic\n");
+    git_ok(at, &["checkout", "main"]);
+    commit(at, "notes.txt", "main\n");
+    commit(at, "other.txt", "main\n");
+    git_ok(at, &["checkout", "topic"]);
+    dir
+}
+
+/// Git opens an editor on the message of every commit it goes on with, and
+/// nobody can see one behind lg.
+#[test]
+fn a_rebase_conflict_is_finished_without_an_editor() {
+    let dir = two_conflicting_commits();
+    let at = dir.path();
+    git_ok(at, &["config", "core.editor", "false"]);
+    assert!(!git(at, &["rebase", "main"]).status.success());
+    write(at, "notes.txt", "both\n");
+    assert!(finish(at).is_err(), "stops on the second commit");
+    write(at, "other.txt", "both\n");
+    finish(at).unwrap();
+    assert_eq!(head_branch(at), "topic");
+    assert_eq!(stdout_of(at, &["show", "HEAD:other.txt"]), "both\n");
+}
+
+/// A merge of `other` into `main` that conflicts after stashing `loose`.
+fn stopped_after_stashing() -> TempDir {
+    let dir = two_conflicting_commits();
+    let at = dir.path();
+    // A rebase that is over leaves REBASE_HEAD behind.
+    assert!(!git(at, &["rebase", "main"]).status.success());
+    git_ok(at, &["rebase", "--abort"]);
+    fs::write(
+        at.join(".git/REBASE_HEAD"),
+        stdout_of(at, &["rev-parse", "topic"]),
+    )
+    .unwrap();
+    git_ok(at, &["checkout", "main"]);
+    git_ok(at, &["branch", "--set-upstream-to", "topic"]);
+    write(at, "loose", "in progress\n");
+    assert!(with_repo(at, lg::git::pull).is_err());
+    assert!(!at.join("loose").exists());
+    dir
+}
+
+#[test]
+fn a_stash_waits_for_its_own_conflict_and_not_a_later_one() {
+    for through_lg in [true, false] {
+        let dir = stopped_after_stashing();
+        let at = dir.path();
+        if through_lg {
+            with_repo(at, lg::git::abort_in_progress_operation).unwrap();
+        } else {
+            git_ok(at, &["merge", "--abort"]);
+        }
+        git_ok(at, &["checkout", "topic"]);
+        assert!(!git(at, &["merge", "main"]).status.success());
+        write(at, "notes.txt", "both\n");
+        write(at, "other.txt", "both\n");
+        finish(at).unwrap();
+        assert!(!at.join("loose").exists());
+        assert!(!stash_list(at).is_empty());
+    }
+}
+
+#[test]
+fn a_stash_is_not_put_back_on_a_branch_it_was_not_made_on() {
+    let dir = stopped_after_stashing();
+    let at = dir.path();
+    git_ok(at, &["reset", "--hard"]);
+    git_ok(at, &["checkout", "topic"]);
+    finish(at).unwrap();
+    assert!(!at.join("loose").exists());
+    assert!(!stash_list(at).is_empty());
+}
+
+#[test]
+fn a_file_both_sides_renamed_and_changed_is_not_settled_with_markers_in_it() {
+    let body = |line: &str| format!("a\nb\nc\nd\n{line}\ne\nf\ng\nh\n");
+    let dir = repo();
+    let at = dir.path();
+    commit(at, "old", &body("base"));
+    git_ok(at, &["checkout", "-b", "other"]);
+    git_ok(at, &["mv", "old", "theirs"]);
+    commit(at, "theirs", &body("their line"));
+    git_ok(at, &["checkout", "main"]);
+    git_ok(at, &["mv", "old", "ours"]);
+    commit(at, "ours", &body("our line"));
+    assert!(!git(at, &["merge", "other"]).status.success());
+    for path in ["ours", "theirs"] {
+        assert!(read(at, path).contains("<<<<<<<"), "{}", read(at, path));
+        let _ = with_repo(at, || {
+            lg::git::take_conflict_side(path, lg::git::ConflictSide::Ours)
+        });
+    }
+    let head = stdout_of(at, &["rev-parse", "HEAD"]);
+    if finish(at).is_ok() {
+        let committed = git(at, &["show", "HEAD:ours"]).stdout;
+        assert!(!String::from_utf8_lossy(&committed).contains("<<<<<<<"));
+    } else {
+        assert_eq!(stdout_of(at, &["rev-parse", "HEAD"]), head);
+    }
+    write(at, "ours", body("both"));
+    let _ = fs::remove_file(at.join("theirs"));
+    finish(at).unwrap();
+    assert_eq!(stdout_of(at, &["show", "HEAD:ours"]), body("both"));
+}
+
+#[test]
+fn a_file_git_is_told_not_to_merge_waits_for_a_side_to_be_taken() {
+    let dir = conflicted(b"ours\n", b"theirs\n");
+    let at = dir.path();
+    git_ok(at, &["merge", "--abort"]);
+    commit(at, ".gitattributes", "notes.txt -merge\n");
+    assert!(!git(at, &["merge", "other"]).status.success());
+    assert!(finish(at).is_err());
+    with_repo(at, || {
+        lg::git::take_conflict_side("notes.txt", lg::git::ConflictSide::Theirs)
+    })
+    .unwrap();
+    finish(at).unwrap();
+    assert_eq!(read(at, "notes.txt"), "theirs\n");
+}
+
+#[test]
+fn a_submodule_both_sides_moved_waits_for_a_side_to_be_taken() {
+    use lg::git::ConflictSide;
+    for side in [ConflictSide::Ours, ConflictSide::Theirs] {
+        let library = repo();
+        let lib = library.path();
+        let dir = repo();
+        let at = dir.path();
+        git_ok(
+            at,
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "add",
+                lib.to_str().unwrap(),
+                "sub",
+            ],
+        );
+        commit_all(at, "sub");
+        let sub = at.join("sub");
+        let start = stdout_of(&sub, &["rev-parse", "HEAD"]);
+        let moved_to = |branch: &str| {
+            git_ok(at, &["checkout", "-B", branch]);
+            git_ok(&sub, &["checkout", "-b", branch, start.trim()]);
+            commit_all_with(&sub, branch);
+            commit_all(at, branch);
+            stdout_of(&sub, &["rev-parse", "HEAD"])
+        };
+        let ours = moved_to("mine");
+        git_ok(at, &["checkout", "main"]);
+        let theirs = moved_to("yours");
+        git_ok(at, &["checkout", "mine"]);
+        git_ok(&sub, &["checkout", "mine"]);
+        assert!(!git(at, &["merge", "yours"]).status.success());
+
+        assert!(finish(at).is_err());
+        with_repo(at, || lg::git::take_conflict_side("sub", side)).unwrap();
+        finish(at).unwrap();
+        let want = if side == ConflictSide::Ours {
+            ours
+        } else {
+            theirs
+        };
+        assert_eq!(stdout_of(at, &["rev-parse", "HEAD:sub"]), want);
+        assert_eq!(stdout_of(&sub, &["rev-parse", "HEAD"]), want);
+    }
+}
+
+fn commit_all_with(dir: &Path, name: &str) {
+    write(dir, name, name);
+    commit_all(dir, name);
+}

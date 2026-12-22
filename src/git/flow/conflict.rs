@@ -58,21 +58,40 @@ pub struct ConflictSides {
     pub theirs: Option<ConflictSideCommit>,
 }
 
-/// The heads git keeps while an operation is stopped on a conflict, in the
-/// order the operations are checked elsewhere in this module.
-const THEIR_HEADS: [&str; 4] = [
-    "REBASE_HEAD",
-    "CHERRY_PICK_HEAD",
-    "MERGE_HEAD",
-    "REVERT_HEAD",
-];
+/// The head of the other side, for the operation in progress. Git leaves
+/// `REBASE_HEAD` lying around when a rebase is over, so it only counts during
+/// one; and a rebase picks commits, so it is asked about before a cherry-pick.
+fn their_head() -> Option<&'static str> {
+    if rebase_dir().is_some() {
+        return Some("REBASE_HEAD");
+    }
+    ["CHERRY_PICK_HEAD", "MERGE_HEAD", "REVERT_HEAD"]
+        .into_iter()
+        .find(|head| git_path_exists(head).unwrap_or(false))
+}
 
-/// The commit whose changes the operation in progress stopped on.
-pub(super) fn stopped_on() -> Option<String> {
-    THEIR_HEADS.iter().find_map(|head| {
-        let out = run(&["rev-parse", "--verify", "-q", head]).ok()?;
-        Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
-    })
+fn rebase_dir() -> Option<&'static str> {
+    ["rebase-merge", "rebase-apply"]
+        .into_iter()
+        .find(|dir| git_path_exists(dir).unwrap_or(false))
+}
+
+/// What tells the operation in progress from any other: the commit it brings
+/// in, or for a rebase, which stops on one commit after another, the commit
+/// the branch was at when it began.
+pub(super) fn operation_in_progress() -> Option<String> {
+    if let Some(dir) = rebase_dir() {
+        let file = run(&[
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-path",
+            &format!("{dir}/orig-head"),
+        ])
+        .ok()?;
+        let file = String::from_utf8_lossy(&file.stdout).trim().to_string();
+        return Some(std::fs::read_to_string(file).ok()?.trim().to_string());
+    }
+    crate::git::full_sha(their_head()?).ok()
 }
 
 /// Look up which commit each side of a conflict brought `path` from.
@@ -83,9 +102,7 @@ pub(super) fn stopped_on() -> Option<String> {
 /// is read from `root` rather than the process working directory because the
 /// resolver runs on its own thread against a repository it was handed.
 pub fn conflict_sides(root: &Path, path: &str) -> ConflictSides {
-    let theirs = THEIR_HEADS
-        .iter()
-        .find(|head| run_in_dir(root, &["rev-parse", "--verify", "-q", head]).is_ok())
+    let theirs = crate::git::with_repo(root, their_head)
         .and_then(|head| last_commit_touching(root, head, path));
     ConflictSides {
         ours: last_commit_touching(root, "HEAD", path),
@@ -179,12 +196,45 @@ impl Sides {
 
     /// Whether the conflict is over the file as a whole, so that git had
     /// nowhere to write markers: a side deleted it, or it is binary or a link.
-    fn is_all_or_nothing(&self, file: &Path) -> bool {
-        self.ours.is_none()
+    fn is_all_or_nothing(&self, root: &Path, path: &str) -> Result<bool> {
+        let file = root.join(path);
+        // Renamed apart by both sides, a file can be missing a side and have
+        // been merged all the same.
+        if holds_a_conflict(&file)? {
+            return Ok(false);
+        }
+        Ok(self.ours.is_none()
             || self.theirs.is_none()
-            || self.present().any(|(mode, _)| mode == "120000")
-            || std::fs::read(file).is_ok_and(|bytes| bytes.contains(&0))
+            || self
+                .present()
+                .any(|(mode, _)| mode == "120000" || mode == SUBMODULE)
+            || std::fs::read(&file).is_ok_and(|bytes| bytes.contains(&0))
+            || is_never_merged(root, path)?)
     }
+}
+
+/// The mode git gives a submodule.
+const SUBMODULE: &str = "160000";
+
+/// Whether the attributes keep git from merging inside the file, as a lock
+/// file marked `-merge` or `binary` has them.
+fn is_never_merged(root: &Path, path: &str) -> Result<bool> {
+    let out = run_in_dir(root, &["check-attr", "-z", "merge", "--", path])?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    Ok(matches!(
+        text.split_terminator('\0').nth(2),
+        Some("unset" | "binary")
+    ))
+}
+
+/// The commit checked out in the submodule at `dir`. `None` when there is no
+/// checkout, where git would answer for the repository around it.
+fn submodule_head(dir: &Path) -> Option<String> {
+    if !dir.join(".git").exists() {
+        return None;
+    }
+    let out = run_in_dir(dir, &["rev-parse", "HEAD"]).ok()?;
+    Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 /// Whether `path` is still just as git left it, in a conflict git cannot mark
@@ -195,15 +245,18 @@ fn awaits_a_side(root: &Path, path: &str) -> Result<bool> {
         return Ok(false);
     }
     let sides = Sides::read(root, path)?;
-    if !sides.is_all_or_nothing(&file) {
+    if !sides.is_all_or_nothing(root, path)? {
         return Ok(false);
     }
-    for (mode, object) in sides.present() {
-        if mode != "160000" && crate::git::overwrite::is_object(root, path, mode, object)? {
-            return Ok(true);
-        }
+    // Git leaves our side, or the only one there is.
+    let Some((mode, object)) = sides.present().next() else {
+        return Ok(false);
+    };
+    if mode == SUBMODULE {
+        let both = sides.present().count() == 2;
+        return Ok(both && submodule_head(&file).is_none_or(|head| head == *object));
     }
-    Ok(false)
+    crate::git::overwrite::is_object(root, path, mode, object)
 }
 
 /// Settle a conflict over a whole file by taking one side of it, its deletion
@@ -216,16 +269,20 @@ pub fn take_conflict_side(path: &str, side: ConflictSide) -> Result<String> {
     if sides.present().next().is_none() {
         anyhow::bail!("{path} is already settled; v continues");
     }
-    if !sides.is_all_or_nothing(&file) {
+    if !sides.is_all_or_nothing(root, path)? {
         anyhow::bail!("{path} has conflicts inside it; settle those, or press o to open it");
     }
     let (chosen, flag, name) = match side {
         ConflictSide::Ours => (&sides.ours, "--ours", "ours"),
         ConflictSide::Theirs => (&sides.theirs, "--theirs", "theirs"),
     };
-    if chosen.is_none() {
+    let Some((mode, object)) = chosen else {
         run_in_dir(root, &["--literal-pathspecs", "rm", "-f", "-q", "--", path])?;
         return Ok(format!("took {name}: {path} is deleted"));
+    };
+    if mode == SUBMODULE {
+        take_submodule(root, path, object)?;
+        return Ok(format!("took {name}: {path} is kept"));
     }
     // With the other side deleted, what is on disk is this one, and any edits
     // made to it since are meant to stay.
@@ -235,6 +292,19 @@ pub fn take_conflict_side(path: &str, side: ConflictSide) -> Result<String> {
     }
     run_in_dir(root, &["--literal-pathspecs", "add", "--", path])?;
     Ok(format!("took {name}: {path} is kept"))
+}
+
+/// Settle a submodule on `commit`, checked out there too: what is checked out
+/// is what the next `git add` would record.
+fn take_submodule(root: &Path, path: &str, commit: &str) -> Result<()> {
+    let dir = root.join(path);
+    if submodule_head(&dir).is_some_and(|head| head != commit) {
+        run_in_dir(&dir, &["checkout", "--detach", "-q", commit])
+            .with_context(|| format!("{path} cannot be moved to {commit}; fetch it there first"))?;
+    }
+    let entry = format!("{SUBMODULE},{commit},{path}");
+    run_in_dir(root, &["update-index", "--add", "--cacheinfo", &entry])?;
+    Ok(())
 }
 
 /// Whether what is at `path` is a file with a conflict still in it. A link, a
@@ -255,15 +325,30 @@ fn holds_a_conflict(path: &Path) -> Result<bool> {
 /// row of equals signs permanently unresolvable, with no way to finish the flow
 /// but to edit content lg has no business touching.
 fn has_conflict_markers(text: &str) -> bool {
-    let mut opened = false;
+    let mut opened = Vec::new();
     for line in text.lines() {
-        if is_marker(line, '<') {
-            opened = true;
-        } else if opened && is_marker(line, '>') {
+        if let Some(width) = marker_width(line, '<') {
+            opened.push(width);
+        } else if marker_width(line, '>').is_some_and(|width| opened.contains(&width)) {
             return true;
         }
     }
     false
+}
+
+/// How wide a marker `line` is. Git widens them for a conflict within a
+/// conflict; those always name their side, which a rule across a page of text
+/// does not.
+fn marker_width(line: &str, marker: char) -> Option<usize> {
+    if is_marker(line, marker) {
+        return Some(CONFLICT_MARKER_WIDTH);
+    }
+    let rest = line.trim_start_matches(marker);
+    let width = line.len() - rest.len();
+    let named = rest
+        .strip_prefix(' ')
+        .is_some_and(|label| !label.trim().is_empty());
+    (width > CONFLICT_MARKER_WIDTH && named).then_some(width)
 }
 
 /// The side label on one of git's seven-character conflict markers, or `None`
@@ -531,6 +616,8 @@ pub fn abort_in_progress_operation_with_cleanup(
     } else {
         out = "no merge, rebase, or cherry-pick operation is in progress".to_string();
     }
+
+    forget_stash_of_conflict();
 
     if let Some(branch) = return_branch
         && head_branch()

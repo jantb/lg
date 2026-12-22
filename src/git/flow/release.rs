@@ -119,7 +119,7 @@ fn release_current_branch(
         progress();
         run(&["fetch"])?;
         progress();
-        crate::git::overwrite::refuse_going_to("@{u}")?;
+        crate::git::overwrite::refuse_rebasing_onto("@{u}")?;
         run(&["pull", "--rebase"])?;
     }
     progress();

@@ -54,7 +54,7 @@ fn flow_merge_main_into_all_local_branches_clean(original_branch: Option<&str>) 
     }
     let remote_main = format!("{configured_remote}/{configured_base}");
     let base_ref = if ref_exists(&remote_main) {
-        crate::git::overwrite::refuse_going_to(&remote_main)?;
+        crate::git::overwrite::refuse_rebasing_onto(&remote_main)?;
         run_combined(&[
             "pull",
             "--rebase",

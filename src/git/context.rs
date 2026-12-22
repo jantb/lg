@@ -108,11 +108,14 @@ pub(crate) fn git_command_in_dir(dir: &Path, args: &[&str]) -> Command {
 /// is drawn over by the next frame and then waits for an answer nobody knows
 /// is wanted — and the job that asked holds up every git job after it. With
 /// terminal prompts off a missing credential fails the command instead, and
-/// says so. Credential helpers and askpass programs are still consulted.
+/// says so. Credential helpers and askpass programs are still consulted. An
+/// editor, which `git rebase --continue` opens on the message, would wait the
+/// same way, so the message is taken as it is.
 fn base_command() -> Command {
     let mut command = Command::new("git");
     command.env("GIT_OPTIONAL_LOCKS", "0");
     command.env("GIT_TERMINAL_PROMPT", "0");
+    command.env("GIT_EDITOR", "true");
     command
 }
 
