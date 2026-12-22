@@ -133,7 +133,9 @@ impl App {
             scope,
             checkout: crate::git::repo_dir(),
         });
-        if show_status {
+        // What the operation before it came to stays up; the spinner already
+        // says a refresh is running.
+        if show_status && self.state.status.is_none() {
             self.state.set_status("refreshing\u{2026}", false);
         }
     }
