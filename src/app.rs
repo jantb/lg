@@ -88,6 +88,16 @@ pub struct App {
     keys_can_disambiguate: bool,
     uploads: crate::term::Uploads,
     history: HistorySaver,
+    /// What something working beside the app, such as the updater, has to
+    /// tell the user.
+    pub notices: Option<Receiver<Notice>>,
+}
+
+/// A status message from outside the app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    pub text: String,
+    pub is_error: bool,
 }
 
 /// How long the status history may sit unsaved while messages keep coming.
@@ -312,6 +322,7 @@ impl App {
             keys_can_disambiguate,
             uploads: Default::default(),
             history: HistorySaver::default(),
+            notices: None,
         };
         app.state.workspace_root = roots
             .workspace
@@ -352,6 +363,9 @@ impl App {
             self.drain_diff_job();
             self.drain_workflow_job()?;
             render::poll_panels(&mut self.state);
+            for notice in self.notices.iter().flat_map(Receiver::try_iter) {
+                self.state.set_status(notice.text, notice.is_error);
+            }
             let sessions = self.drain_sessions();
             self.state.reap_deferred_threads();
             let refreshing = self.drain_file_events()?;

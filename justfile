@@ -49,9 +49,13 @@ _private:
         exit 1
     fi
     export LG_RELEASE_VERSION="$(date -u +%Y.%m.%d.%H%M%S)"
-    cargo build --release --bin lg --features private-release
-    codesign --force --sign - --identifier rs.melt.lg target/release/lg
-    codesign --verify --strict -R='identifier "rs.melt.lg"' target/release/lg
+    key="$HOME/.lg/release-key.pem"
+    if [[ ! -f "$key" ]]; then
+        echo "No release key in $key; it is the private half of release-key.pub.pem" >&2
+        exit 1
+    fi
+    cargo build --release --bin lg --bin sign-release --features private-release
+    target/release/sign-release target/release/lg "$key"
     test "$(target/release/lg --version)" = "lg $LG_RELEASE_VERSION"
 
 [private]

@@ -8,7 +8,6 @@ rust-version = "1.95"
 debug = 1
 
 [dependencies]
-reqwest = { version = "0.13", features = ["blocking"], optional = true }
 terrarium = { path = "crates/terrarium" }
 toml = "1.1"
 ratatui    = "0.30"
@@ -38,4 +37,4 @@ default-members = ["."]
 resolver = "3"
 
 [features]
-private-release = ["dep:reqwest"]
+private-release = []

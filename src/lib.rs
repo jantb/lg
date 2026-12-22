@@ -9,6 +9,7 @@ pub mod language;
 pub mod llm;
 pub mod panel;
 pub mod preferences;
+pub mod release;
 pub mod session;
 pub mod settings;
 pub mod state;

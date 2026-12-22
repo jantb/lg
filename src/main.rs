@@ -5,7 +5,9 @@ mod update;
 mod update {
     pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-    pub fn start() {}
+    pub fn start() -> Option<std::sync::mpsc::Receiver<lg::app::Notice>> {
+        None
+    }
 
     pub fn check(_: bool) -> anyhow::Result<()> {
         anyhow::bail!("This lg build has no private update link")
@@ -15,6 +17,10 @@ mod update {
 #[cfg(feature = "private-release")]
 #[used]
 static RELEASE: &str = concat!("melt-lg-release=", env!("LG_RELEASE_VERSION"));
+
+#[cfg(feature = "private-release")]
+#[used]
+static RELEASE_SIGNATURE: [u8; lg::release::SLOT_LEN] = lg::release::empty_slot();
 
 const USAGE: &str = "\
 lg — a terminal UI for git
@@ -32,8 +38,9 @@ fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         None => {
-            update::start();
-            lg::app::App::new()?.run()
+            let mut app = lg::app::App::new()?;
+            app.notices = update::start();
+            app.run()
         }
         Some("update") => update::check(true),
         Some("config") => lg::preferences_cli::run(&args[1..]),
