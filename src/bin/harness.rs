@@ -164,7 +164,7 @@ fn main() {
         .iter()
         .filter(|p| std::path::Path::new(p).exists())
         .map(|p| p.to_string())
-        .chain(std::iter::once(current_path.clone()))
+        .chain(std::iter::once(current_path))
         .collect::<Vec<_>>()
         .join(":");
     // SAFETY: single-threaded at this point — no other threads have started yet.

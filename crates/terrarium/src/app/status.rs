@@ -15,11 +15,10 @@ pub fn validate_profile(project_root: &Path) -> Result<()> {
     let (sbpl, _proxy_enabled) =
         crate::sandbox::runner::build_sbpl(project_root, ws_config.as_ref(), &[])?;
 
-    let sbpl_clone = sbpl.clone();
     let mut cmd = std::process::Command::new("/usr/bin/true");
     // SAFETY: pre_exec runs after fork, before exec, in the single-threaded child.
     unsafe {
-        cmd.pre_exec(move || seatbelt::apply(&sbpl_clone));
+        cmd.pre_exec(move || seatbelt::apply(&sbpl));
     }
 
     let output = cmd
