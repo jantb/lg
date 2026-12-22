@@ -320,6 +320,8 @@ const KEPT: usize = 16;
 /// Farther behind the clock than this and the simulation is started over
 /// rather than caught up: a long pause is not worth a stall.
 const MAX_CATCH_UP: u64 = 400;
+/// How long after the message arrived a simulation is still ending.
+const ENDING_MS: u64 = 1_500;
 
 /// Draw the simulation for `show`, `width` by `height`, as it stands at
 /// its clock, keeping it in `store` between frames. A frame is a pure function of
@@ -355,6 +357,13 @@ pub(super) fn frame<S: Sim>(
                 }
                 let mut sim = S::new(seed, width, height, target);
                 sim.read(show.feed);
+                // A box resized while it was ending gets the ending again.
+                let just_ended = finish
+                    .and_then(|at| target.checked_sub(at))
+                    .is_some_and(|ago| ago * S::TICK_MS < ENDING_MS);
+                if just_ended {
+                    sim.finish();
+                }
                 sims.push(sim);
                 sims.len() - 1
             }
