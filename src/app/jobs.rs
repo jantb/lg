@@ -6,6 +6,7 @@ use crate::state::{
     BackgroundJob, Drained, Modal, ReadsCheckout, drain_receiver, stopped_unexpectedly,
 };
 
+mod commit_log;
 mod conflict;
 mod drain;
 mod start;
@@ -209,6 +210,7 @@ mod tests {
             worktrees: None,
             release_branches: Default::default(),
             commits: None,
+            commits_read: crate::app::refresh::newest_commits(),
             unpushed_shas: None,
             branch: None,
             remote_url: None,

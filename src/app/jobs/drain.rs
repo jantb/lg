@@ -3,9 +3,9 @@
 use anyhow::Result;
 
 use crate::state::{
-    AppState, CheckoutMsg, CommitLogMsg, DiffMsg, DiffSource, FetchMsg, GenMsg, Modal,
-    OperationKind, OperationMsg, PushMsg, RefreshMsg, RefreshScope, ReleaseStatusMsg,
-    SettingsSuggestMsg, WorkflowMsg, let_reader_go,
+    AppState, CheckoutMsg, DiffMsg, DiffSource, FetchMsg, GenMsg, Modal, OperationKind,
+    OperationMsg, PushMsg, RefreshMsg, RefreshScope, ReleaseStatusMsg, SettingsSuggestMsg,
+    WorkflowMsg, let_reader_go,
 };
 
 use super::super::{App, selected_commit_ref, selected_diff_source, spawn_push};
@@ -162,6 +162,13 @@ impl App {
         {
             self.state.commits = commits;
             self.state.commits_ref = selected_ref.clone();
+            self.state.commits_read =
+                selected_ref
+                    .clone()
+                    .map(|reference| crate::git::CommitQuery {
+                        reference,
+                        ..snapshot.commits_read
+                    });
         }
         self.state.remote_url = snapshot.remote_url;
         self.state.ahead_behind = snapshot.ahead_behind;
@@ -169,9 +176,7 @@ impl App {
             self.state.set_status(error, true);
         }
         self.state.reselect(&selected);
-        if selected_ref.as_deref() != self.state.commits_ref.as_deref() {
-            self.sync_commit_log_to_selection();
-        }
+        self.sync_commit_log_to_selection();
         self.sync_release_status_to_branch();
         if refresh_diff {
             self.start_diff_job(true);
@@ -252,39 +257,7 @@ impl App {
     }
 
     pub(in crate::app) fn drain_commit_log_job(&mut self) {
-        let Some((mut job, read)) = take_finished_here(&mut self.state.commit_log_job) else {
-            return;
-        };
-        let_reader_go(job.handle.take());
-        let Some(msg) = read else {
-            // The log of a branch in the checkout lg has left; read the one
-            // shown here instead.
-            if self.state.commits_ref.as_deref() == Some(job.branch.as_str()) {
-                self.state.commits_ref = None;
-                self.sync_commit_log_to_selection();
-            }
-            return;
-        };
-        {
-            match msg {
-                Err(stopped) => self.state.set_status(stopped, true),
-                Ok(CommitLogMsg::Done { branch, commits }) => {
-                    if self.state.commits_ref.as_deref() == Some(branch.as_str()) {
-                        self.state.commits = commits;
-                        self.state.commits_list.idx = 0;
-                        self.state.clamp();
-                    }
-                }
-                Ok(CommitLogMsg::Error { branch, message }) => {
-                    if self.state.commits_ref.as_deref() == Some(branch.as_str()) {
-                        self.state.commits.clear();
-                        self.state.commits_list.idx = 0;
-                    }
-                    self.state
-                        .set_status(format!("git log {branch} failed: {message}"), true);
-                }
-            }
-        }
+        super::commit_log::take_in_commit_log(&mut self.state);
     }
 
     pub(in crate::app) fn drain_fetch_job(&mut self) {

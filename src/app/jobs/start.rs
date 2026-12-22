@@ -5,16 +5,12 @@ use std::time::{Duration, Instant};
 use crate::{
     config::{BACKGROUND_FETCH_INTERVAL_SECS, COMMIT_LIST_LIMIT, is_protected_branch_name},
     state::{
-        AppState, CommitLogJob, CommitLogMsg, DiffJob, DiffMsg, DiffSource, FetchJob, FetchMsg,
-        ReadsCheckout, RefreshJob, RefreshMsg, RefreshScope, ReleaseStatusJob, ReleaseStatusMsg,
-        let_reader_go,
+        AppState, DiffJob, DiffMsg, DiffSource, FetchJob, FetchMsg, ReadsCheckout, RefreshJob,
+        RefreshMsg, RefreshScope, ReleaseStatusJob, ReleaseStatusMsg, let_reader_go,
     },
 };
 
-use super::super::{
-    App, git_job_running, load_diff_text, refresh_snapshot, selected_commit_ref,
-    selected_diff_source,
-};
+use super::super::{App, git_job_running, load_diff_text, refresh_snapshot, selected_diff_source};
 
 impl App {
     /// Point lg at `dir`: git commands, the file watcher and every per-checkout
@@ -49,6 +45,8 @@ impl App {
         // The commit list is still the old checkout's; a branch of the same
         // name here must not pass for it already being loaded.
         self.state.commits_ref = None;
+        self.state.commits_read = None;
+        self.state.commits_limit = COMMIT_LIST_LIMIT;
         match watch_error {
             Some(err) => self
                 .state
@@ -118,11 +116,13 @@ impl App {
         }
         let (tx, rx) = std::sync::mpsc::channel();
         let workspace_root = self.state.workspace_root.clone();
+        let commits = self.state.wanted_commits("HEAD");
         let handle = crate::git::spawn_pinned(move || {
             let _ = tx.send(RefreshMsg::Done(Box::new(refresh_snapshot(
                 workspace_root,
                 scope,
                 &changed,
+                commits,
             ))));
         });
         self.state.refresh_job = Some(RefreshJob {
@@ -181,54 +181,13 @@ impl App {
     }
 
     pub(in crate::app) fn sync_commit_log_to_selection(&mut self) {
-        let Some(branch) = selected_commit_ref(&self.state) else {
-            return;
-        };
-        self.start_commit_log_job(branch);
+        super::commit_log::sync_commit_log(&mut self.state);
     }
 
-    fn start_commit_log_job(&mut self, branch: String) {
-        if self.state.commits_ref.as_deref() == Some(branch.as_str()) {
-            return;
+    pub(in crate::app) fn read_older_commits(&mut self) {
+        if self.state.want_older_commits() {
+            self.sync_commit_log_to_selection();
         }
-        if self
-            .state
-            .commit_log_job
-            .as_ref()
-            .is_some_and(|job| job.branch == branch && job.is_for_current_checkout())
-        {
-            return;
-        }
-
-        let (tx, rx) = std::sync::mpsc::channel();
-        let thread_branch = branch.clone();
-        let handle = crate::git::spawn_pinned(move || {
-            match crate::git::list_commits_for_ref(&thread_branch, COMMIT_LIST_LIMIT) {
-                Ok(commits) => {
-                    let _ = tx.send(CommitLogMsg::Done {
-                        branch: thread_branch,
-                        commits,
-                    });
-                }
-                Err(e) => {
-                    let _ = tx.send(CommitLogMsg::Error {
-                        branch: thread_branch,
-                        message: e.to_string(),
-                    });
-                }
-            }
-        });
-
-        self.state.commits_ref = Some(branch.clone());
-        self.state.commits.clear();
-        self.state.commits_list.idx = 0;
-        self.state.commit_log_job = Some(CommitLogJob {
-            rx,
-            handle: Some(handle),
-            spinner: 0,
-            branch,
-            checkout: crate::git::repo_dir(),
-        });
     }
 
     /// Drop any deployment status and stop the job that was producing it.

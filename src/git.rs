@@ -37,8 +37,8 @@ pub use branches::{
     nested_repo_remote_branches_at,
 };
 pub use commits::{
-    Commit, commit_messages_since, counts_ahead_behind, list_commits, list_commits_for_ref,
-    recent_commit_messages, unpushed_shas,
+    Commit, CommitQuery, commit_messages_since, counts_ahead_behind, find_commits, list_commits,
+    list_commits_for_ref, recent_commit_messages, unpushed_shas,
 };
 pub use config::{
     AuthorConfig, ConfigSnapshot, IdeOpenCommand, add_to_gitignore, author_config,

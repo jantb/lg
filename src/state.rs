@@ -11,6 +11,7 @@ use crate::git::{
 
 mod activity;
 mod branches;
+mod commit_list;
 mod conflict;
 mod filter;
 mod flow;
@@ -85,6 +86,10 @@ pub struct AppState {
     pub nested_repo_remote_branches: Vec<RemoteBranch>,
     pub commits: Vec<Commit>,
     pub commits_ref: Option<String>,
+    /// What `commits` was read as, once it has been.
+    pub commits_read: Option<crate::git::CommitQuery>,
+    /// How many commits the pane has been scrolled far enough to need.
+    pub commits_limit: usize,
     pub current_branch_releases: BranchReleaseStatus,
     pub current_branch_releases_ref: Option<String>,
     pub release_branches: ReleaseBranches,
@@ -325,6 +330,8 @@ impl AppState {
             nested_repo_remote_branches: Vec::new(),
             commits: Vec::new(),
             commits_ref: None,
+            commits_read: None,
+            commits_limit: crate::config::COMMIT_LIST_LIMIT,
             current_branch_releases: BranchReleaseStatus::default(),
             current_branch_releases_ref: None,
             release_branches: ReleaseBranches::default(),

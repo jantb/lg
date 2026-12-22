@@ -4,6 +4,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::mpsc::Receiver;
 
 use crate::config::COMMIT_LIST_LIMIT;
+use crate::git::CommitQuery;
 use crate::state::{AppState, RefreshScope, RefreshSnapshot};
 
 use super::watch::WatchRoots;
@@ -15,6 +16,7 @@ pub(super) fn refresh_snapshot(
     workspace_root: Option<String>,
     scope: RefreshScope,
     changed: &[PathBuf],
+    commits: CommitQuery,
 ) -> RefreshSnapshot {
     if scope == RefreshScope::Files && crate::git::repo_root().is_ok() {
         if !changed.is_empty() && crate::git::all_ignored(changed) {
@@ -28,7 +30,7 @@ pub(super) fn refresh_snapshot(
     // A folder that is no checkout has no cheap tier: what changed in it may
     // be a repository arriving.
     let scope = scope.max(RefreshScope::Repository);
-    build_refresh_snapshot(workspace_root, scope)
+    build_refresh_snapshot(workspace_root, scope, commits)
 }
 
 fn status_files(
@@ -41,6 +43,15 @@ fn status_files(
             errors.push(format!("git status failed: {e}"));
             None
         }
+    }
+}
+
+/// The commits lg reads when nothing says otherwise.
+pub(super) fn newest_commits() -> CommitQuery {
+    CommitQuery {
+        reference: "HEAD".to_string(),
+        limit: COMMIT_LIST_LIMIT,
+        search: None,
     }
 }
 
@@ -61,6 +72,7 @@ fn files_snapshot(
         worktrees: None,
         release_branches: Default::default(),
         commits: None,
+        commits_read: newest_commits(),
         unpushed_shas: None,
         branch: None,
         remote_url: None,
@@ -74,6 +86,7 @@ fn files_snapshot(
 pub(super) fn build_refresh_snapshot(
     workspace_root: Option<String>,
     scope: RefreshScope,
+    commits_read: CommitQuery,
 ) -> RefreshSnapshot {
     let scope = scope.max(RefreshScope::Repository);
     let configured_remote = crate::preferences::remote();
@@ -122,7 +135,7 @@ pub(super) fn build_refresh_snapshot(
         }
     };
     let branch = listed_current.or_else(|| crate::git::head_branch().ok());
-    let commits = match crate::git::list_commits(COMMIT_LIST_LIMIT) {
+    let commits = match crate::git::find_commits(&commits_read) {
         Ok(commits) => Some(commits),
         Err(e) => {
             errors.push(format!("git log failed: {e}"));
@@ -141,6 +154,7 @@ pub(super) fn build_refresh_snapshot(
         worktrees,
         release_branches: crate::git::release_branches(),
         commits,
+        commits_read,
         unpushed_shas,
         branch,
         remote_url: crate::git::remote_url(configured_remote.as_str()).ok(),
@@ -218,6 +232,7 @@ fn no_repo_snapshot(workspace_root: Option<String>, scope: RefreshScope) -> Refr
         worktrees: Some(Vec::new()),
         release_branches: Default::default(),
         commits: Some(Vec::new()),
+        commits_read: newest_commits(),
         unpushed_shas: Some(Default::default()),
         branch: None,
         remote_url: None,
@@ -428,7 +443,9 @@ fn push_unique_path(paths: &mut Vec<PathBuf>, path: PathBuf) {
 
 #[cfg(test)]
 mod tests {
-    use super::{build_refresh_snapshot, roots_for_dir, should_refresh_for_fs_event};
+    use super::{
+        build_refresh_snapshot, newest_commits, roots_for_dir, should_refresh_for_fs_event,
+    };
     use crate::state::RefreshScope;
     use notify::{
         Event, EventKind,
@@ -463,7 +480,7 @@ mod tests {
 
     fn refreshed_branch(dir: &Path) -> Option<String> {
         crate::git::with_repo(dir, || {
-            build_refresh_snapshot(None, RefreshScope::Repository).branch
+            build_refresh_snapshot(None, RefreshScope::Repository, newest_commits()).branch
         })
     }
 
@@ -531,7 +548,11 @@ mod tests {
         let workspace = tmp.path().to_string_lossy().into_owned();
 
         let snapshot = crate::git::with_repo(tmp.path(), || {
-            build_refresh_snapshot(Some(workspace.clone()), RefreshScope::Workspace)
+            build_refresh_snapshot(
+                Some(workspace.clone()),
+                RefreshScope::Workspace,
+                newest_commits(),
+            )
         });
 
         assert!(snapshot.errors.is_empty(), "errors: {:?}", snapshot.errors);
@@ -554,7 +575,7 @@ mod tests {
         let workspace = tmp.path().to_string_lossy().into_owned();
 
         let snapshot = crate::git::with_repo(tmp.path(), || {
-            build_refresh_snapshot(Some(workspace), RefreshScope::Workspace)
+            build_refresh_snapshot(Some(workspace), RefreshScope::Workspace, newest_commits())
         });
 
         assert!(snapshot.errors.is_empty(), "errors: {:?}", snapshot.errors);

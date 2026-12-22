@@ -444,8 +444,8 @@ pub(super) const COMMITS: Section = Section {
         },
         Binding {
             key: "/",
-            help: "Filter by subject, sha or author",
-            footer: Some(("/", "filter")),
+            help: "Search all history: subject, sha, author",
+            footer: Some(("/", "search")),
         },
         Binding {
             key: "g / G",

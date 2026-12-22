@@ -21,6 +21,16 @@ impl Commit {
         self.parents.len()
     }
 
+    /// Whether the subject, author or sha has `text` in it, whatever the case.
+    /// A sha may be given in full.
+    pub fn matches(&self, text: &str) -> bool {
+        let text = text.trim().to_lowercase();
+        self.subject.to_lowercase().contains(&text)
+            || self.author.to_lowercase().contains(&text)
+            || self.sha.contains(&text)
+            || (text.len() > self.sha.len() && text.starts_with(&self.sha))
+    }
+
     pub fn is_graph_row(&self) -> bool {
         false
     }
@@ -79,51 +89,76 @@ pub fn list_commits(limit: usize) -> Result<Vec<Commit>> {
 }
 
 pub fn list_commits_for_ref(reference: &str, limit: usize) -> Result<Vec<Commit>> {
-    let n = limit.to_string();
-    let first_parent = first_parent_shas(reference, limit).unwrap_or_default();
-    let fmt = "--format=%x1f%h%x1f%an%x1f%p%x1f%s";
-    let result = run(&["log", fmt, "-n", &n, reference]);
-    match result {
-        Ok(out) => {
-            let text = String::from_utf8_lossy(&out.stdout);
-            let mut commits = Vec::new();
-            for line in text.lines() {
-                let Some(marker) = line.find('\x1f') else {
-                    continue;
-                };
-                let mut parts = line[marker + 1..].splitn(4, '\x1f');
-                let Some(sha) = parts.next().map(str::trim).map(str::to_owned) else {
-                    continue;
-                };
-                if sha.is_empty() {
-                    continue;
-                }
-                let author = parts.next().unwrap_or("").trim().to_owned();
-                let parents_str = parts.next().unwrap_or("").trim();
-                let subject = parts.next().unwrap_or("").trim().to_owned();
-                let parents: Vec<String> =
-                    parents_str.split_whitespace().map(str::to_owned).collect();
-                let is_first_parent = first_parent.contains(&sha);
-                commits.push(Commit {
-                    sha,
-                    author_short: short_author_name(&author),
-                    author,
-                    parents,
-                    is_first_parent,
-                    subject,
-                });
-            }
-            Ok(commits)
-        }
-        Err(e) => {
-            let msg = e.to_string();
-            if is_empty_commit_history_error(reference, &msg) {
-                Ok(vec![])
-            } else {
-                Err(e)
-            }
-        }
+    find_commits(&CommitQuery {
+        reference: reference.to_string(),
+        limit,
+        search: None,
+    })
+}
+
+/// Which commits to read: the newest `limit` of `reference`, or of those in
+/// its whole history that match `search`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommitQuery {
+    pub reference: String,
+    pub limit: usize,
+    pub search: Option<String>,
+}
+
+pub fn find_commits(query: &CommitQuery) -> Result<Vec<Commit>> {
+    let reference = query.reference.as_str();
+    let limit = query.limit.to_string();
+    let mut args = vec!["log", "--format=%x1f%h%x1f%an%x1f%p%x1f%s"];
+    if query.search.is_none() {
+        args.extend(["-n", &limit]);
     }
+    args.push(reference);
+    let out = match run(&args) {
+        Ok(out) => out,
+        Err(err) if is_empty_commit_history_error(reference, &err.to_string()) => {
+            return Ok(Vec::new());
+        }
+        Err(err) => return Err(err),
+    };
+    let text = String::from_utf8_lossy(&out.stdout);
+    let commits = text.lines().filter_map(parse_commit);
+    if let Some(search) = &query.search {
+        // The graph is not drawn among matches, so none is set apart as being
+        // off the first-parent line.
+        return Ok(commits
+            .filter(|commit| commit.matches(search))
+            .take(query.limit)
+            .map(|commit| Commit {
+                is_first_parent: true,
+                ..commit
+            })
+            .collect());
+    }
+    let first_parent = first_parent_shas(reference, query.limit).unwrap_or_default();
+    Ok(commits
+        .map(|commit| Commit {
+            is_first_parent: first_parent.contains(&commit.sha),
+            ..commit
+        })
+        .collect())
+}
+
+fn parse_commit(line: &str) -> Option<Commit> {
+    let mut parts = line.split_once('\x1f')?.1.splitn(4, '\x1f');
+    let sha = parts.next()?.trim().to_owned();
+    if sha.is_empty() {
+        return None;
+    }
+    let author = parts.next().unwrap_or("").trim().to_owned();
+    let parents = parts.next().unwrap_or("");
+    Some(Commit {
+        sha,
+        author_short: short_author_name(&author),
+        author,
+        parents: parents.split_whitespace().map(str::to_owned).collect(),
+        is_first_parent: false,
+        subject: parts.next().unwrap_or("").trim().to_owned(),
+    })
 }
 
 fn is_empty_commit_history_error(reference: &str, msg: &str) -> bool {

@@ -95,10 +95,7 @@ impl AppState {
                         .iter()
                         .enumerate()
                         .filter(|(_, commit)| {
-                            !commit.is_graph_row()
-                                && (filter.matches(&commit.subject)
-                                    || filter.matches(&commit.sha)
-                                    || filter.matches(&commit.author))
+                            !commit.is_graph_row() && commit.matches(filter.text.as_str())
                         })
                         .map(|(at, _)| at)
                         .collect(),

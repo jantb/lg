@@ -343,6 +343,7 @@ pub struct RefreshSnapshot {
     pub worktrees: Option<Vec<Worktree>>,
     pub release_branches: ReleaseBranches,
     pub commits: Option<Vec<Commit>>,
+    pub commits_read: crate::git::CommitQuery,
     pub unpushed_shas: Option<HashSet<String>>,
     pub branch: Option<String>,
     pub remote_url: Option<String>,
@@ -423,14 +424,8 @@ pub struct SettingsSuggestJob {
 
 #[derive(Debug)]
 pub enum CommitLogMsg {
-    Done {
-        branch: String,
-        commits: Vec<Commit>,
-    },
-    Error {
-        branch: String,
-        message: String,
-    },
+    Done(Vec<Commit>),
+    Error(String),
 }
 
 #[derive(Debug)]
@@ -438,7 +433,7 @@ pub struct CommitLogJob {
     pub rx: Receiver<CommitLogMsg>,
     pub handle: Option<JoinHandle<()>>,
     pub spinner: usize,
-    pub branch: String,
+    pub query: crate::git::CommitQuery,
     pub checkout: Option<PathBuf>,
 }
 
