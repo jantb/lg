@@ -121,6 +121,13 @@ impl AppState {
                     Some("applying hunk")
                 }
                 Some(PendingAction::ShowInMain(_)) => Some("loading"),
+                Some(
+                    PendingAction::FixupInto { .. }
+                    | PendingAction::RewordCommit { .. }
+                    | PendingAction::DropCommit { .. }
+                    | PendingAction::MoveCommit { .. },
+                ) => Some("rewriting history"),
+                Some(PendingAction::GoBack { .. }) => Some("going back"),
                 Some(PendingAction::RevertCommit { .. }) => Some("reverting"),
                 Some(PendingAction::CherryPick { .. }) => Some("cherry-picking"),
                 Some(

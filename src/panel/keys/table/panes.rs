@@ -48,6 +48,11 @@ pub(super) const GLOBAL: Section = Section {
             footer: Some(("!", "details")),
         },
         Binding {
+            key: "z",
+            help: "Undo: back to where the branch was",
+            footer: Some(("z", "undo")),
+        },
+        Binding {
             key: "Ctrl-C / q",
             help: "Quit",
             footer: Some(("q", "quit")),
@@ -443,6 +448,26 @@ pub(super) const COMMITS: Section = Section {
             footer: Some(("A", "amend")),
         },
         Binding {
+            key: "x",
+            help: "Fixup: put the staged changes into this one",
+            footer: Some(("x", "fixup")),
+        },
+        Binding {
+            key: "r",
+            help: "Reword the commit",
+            footer: Some(("r", "reword")),
+        },
+        Binding {
+            key: "d",
+            help: "Drop the commit (confirms)",
+            footer: Some(("d", "drop")),
+        },
+        Binding {
+            key: "J / K",
+            help: "Move the commit back / forward by one",
+            footer: Some(("J/K", "move")),
+        },
+        Binding {
             key: "/",
             help: "Search all history: subject, sha, author",
             footer: Some(("/", "search")),
@@ -464,7 +489,9 @@ pub(super) const COMMITS: Section = Section {
         },
     ],
     footer_meta: Some((4, "Commits")),
-    footer_order: &["j/k", "Enter", "y", "t", "A", "p", "a", "L", "f", "?"],
+    footer_order: &[
+        "j/k", "Enter", "y", "t", "A", "x", "r", "d", "J / K", "/", "z", "p", "a", "L", "f", "?",
+    ],
 };
 
 pub(super) const LIST_FILTER: Section = Section {

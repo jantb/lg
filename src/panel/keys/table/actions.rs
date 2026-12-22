@@ -294,3 +294,37 @@ pub(super) const STASH: Section = Section {
     footer_meta: None,
     footer_order: &[],
 };
+
+pub(super) const UNDO: Section = Section {
+    title: "Undo",
+    pane: None,
+    bindings: &[
+        Binding {
+            key: "j/k",
+            help: "Move between the steps to undo",
+            footer: Some(("j/k", "select")),
+        },
+        Binding {
+            key: "Enter",
+            help: "Go back there, files too (confirms)",
+            footer: Some(("Enter", "go back")),
+        },
+        Binding {
+            key: "s",
+            help: "Go back, the files as they are (confirms)",
+            footer: Some(("s", "keep files, staged")),
+        },
+        Binding {
+            key: "Esc",
+            help: "Close",
+            footer: Some(("Esc", "close")),
+        },
+        Binding {
+            key: "wheel / click",
+            help: "Select a step",
+            footer: None,
+        },
+    ],
+    footer_meta: None,
+    footer_order: &[],
+};

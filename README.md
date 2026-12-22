@@ -14,18 +14,32 @@ agents safely.
   pane `]`/`[` move between hunks (the current one is highlighted and named in
   the title), `space` stages an unstaged hunk or unstages a staged one, and `d`
   discards an unstaged hunk from the working tree after asking. A hunk whose
-  file changed since it was shown is refused rather than applied.
+  file changed since it was shown is refused rather than applied. `Enter` goes
+  inside the hunk to pick single lines: `x` marks them, and `space` and `d` act
+  on the marked ones.
+- **File history and blame.** `t` in Files or the diff pane lists the commits
+  that touched a file, through renames, and `b` shows which commit each line is
+  from. `Enter` opens the commit under the cursor and `Backspace` goes back.
 - **Amend.** `Ctrl+T` in the commit modal, or `A` in Commits, puts the last
   commit's message in the editor; `Ctrl+S` then replaces that commit with the
   message and whatever is staged. It always asks first, and says so when the
   commit is already pushed and a force push will be needed.
+- **Rewriting.** In Commits, `x` puts the staged changes into the selected
+  commit, `r` rewords it, `d` drops it, and `J`/`K` move it back or forward.
+  Only commits that are on no remote can be changed. A rewrite that would
+  conflict is refused with nothing changed, and your uncommitted work is left
+  alone.
+- **Undo.** `z` lists where the branch has been: before the last commit, amend,
+  merge, pull, reset or rewrite. `Enter` goes back there with the files, `s`
+  goes back and leaves the files as they are with the difference staged.
 - **Stash.** `s` in Files stashes every change, untracked files included, under
   an optional message; `S` lists the stash to apply (`space`), pop (`g`) or
   drop (`d`, after asking). Stashes lg took itself before a pull or a flow that
   did not finish are marked, so leftover work is easy to find.
 - **Branches, commits and worktrees.** List, switch, create, rename, merge and
-  delete branches; browse history; work in several checkouts at once. In
-  Commits, `y` copies a commit's SHA (`y` in Branches copies the branch's) and
+  delete branches; browse history; work in several checkouts at once. The
+  Commits list reads further back as you scroll, and `/` searches all of the
+  history by subject, author or SHA. In Commits, `y` copies a commit's SHA (`y` in Branches copies the branch's) and
   `t` reverts a commit. A branch's log in the diff pane (select it in Branches,
   then `0`) has a commit cursor too, and `C` cherry-picks that commit onto the
   checked-out branch. Both ask first, and a conflict opens the conflict editor

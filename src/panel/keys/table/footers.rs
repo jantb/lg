@@ -247,4 +247,10 @@ pub const MODAL_FOOTERS: &[ModalFooter] = &[
         tone: Tone::Normal,
         order: &["j/k", "space / Enter", "g", "d", "n", "Esc"],
     },
+    ModalFooter {
+        section: "Undo",
+        prefix: "Undo ",
+        tone: Tone::Normal,
+        order: &["j/k", "Enter", "s", "Esc"],
+    },
 ];

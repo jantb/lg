@@ -186,6 +186,11 @@ pub fn handle_key(state: &mut AppState, key: KeyEvent) -> Result<bool> {
             }
         }
         KeyCode::Char('A') => state.open_amend_modal(),
+        KeyCode::Char(key @ ('x' | 'r' | 'd' | 'J' | 'K')) => {
+            if let Some(commit) = selected_commit(state) {
+                rewrite(state, key, &commit);
+            }
+        }
         _ => return Ok(false),
     }
     Ok(true)
@@ -202,6 +207,60 @@ pub(crate) fn copy_sha(state: &mut AppState, sha: &str) {
         label: short,
         text: sha.to_string(),
     });
+}
+
+/// A key that changes `commit` itself. Only commits of the checked-out branch
+/// that no remote has are; git is asked about that when the change is made.
+fn rewrite(state: &mut AppState, key: char, commit: &crate::git::Commit) {
+    use crate::git::Move;
+
+    if state.commits_ref != state.branch {
+        state.set_status("check the branch out to change its commits", false);
+        return;
+    }
+    let sha = commit.sha.clone();
+    match key {
+        'x' => {
+            let staged = state
+                .files
+                .iter()
+                .any(|file| file.x != ' ' && file.x != '?');
+            if !staged {
+                state.set_status(
+                    format!("stage what should go into {sha} first, then x"),
+                    false,
+                );
+                return;
+            }
+            state.confirm_reversible_action(
+                "Fixup",
+                format!("Put the staged changes into {sha}?"),
+                format!(
+                    "{}\nIt keeps its message, and the commits after it are made anew. z undoes it.",
+                    commit.subject
+                ),
+                PendingAction::FixupInto { sha },
+            );
+        }
+        'r' => state.open_reword_modal(&sha),
+        'd' => state.confirm_reversible_action(
+            "Drop commit",
+            format!("Drop {sha} and its changes?"),
+            format!(
+                "{}\nThe commits after it are made anew without it. z undoes it.",
+                commit.subject
+            ),
+            PendingAction::DropCommit { sha },
+        ),
+        _ => {
+            if state.commits_filter.active() {
+                state.set_status("clear the filter to move commits", false);
+                return;
+            }
+            let way = if key == 'J' { Move::Older } else { Move::Newer };
+            state.pending_action = Some(PendingAction::MoveCommit { sha, way });
+        }
+    }
 }
 
 /// Ask before adding a commit that undoes `commit`. A merge is refused here:

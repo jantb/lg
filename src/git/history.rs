@@ -18,7 +18,12 @@ pub fn full_sha(rev: &str) -> Result<String> {
 
 /// The last commit's whole message, subject and body.
 pub fn head_commit_message() -> Result<String> {
-    let out = run(&["log", "-1", "--format=%B", "HEAD"])?;
+    commit_message("HEAD")
+}
+
+/// The whole message of `rev`, subject and body.
+pub fn commit_message(rev: &str) -> Result<String> {
+    let out = run(&["log", "-1", "--format=%B", rev, "--"])?;
     Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_string())
 }
 

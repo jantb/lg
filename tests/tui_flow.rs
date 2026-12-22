@@ -32,6 +32,8 @@ mod push_and_layout;
 mod repository_panel;
 #[path = "tui_flow/review_diff_author.rs"]
 mod review_diff_author;
+#[path = "tui_flow/rewriting.rs"]
+mod rewriting;
 #[path = "tui_flow/row_sessions.rs"]
 mod row_sessions;
 #[path = "tui_flow/sessions.rs"]

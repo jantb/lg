@@ -16,6 +16,7 @@ Use the justfile for the standard workflow:
 - `just` (default recipe): runs check, tests, clippy, and formatting checks.
 - `just harness`: runs the harness binary with `cargo run --bin harness`.
 - `just release` and `just install`: build and install the optimized `lg` binary.
+- `just publish`: run the checks, then build, sign, publish and install a release. Signing needs `~/.lg/release-key.pem`, the private half of `release-key.pub.pem`; an installed `lg` refuses updates signed with any other key.
 
 ## Coding Style & Naming Conventions
 

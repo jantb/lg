@@ -369,11 +369,11 @@ fn an_unbound_key_says_so_and_points_at_the_help() {
     app.state.focus = Pane::Branches;
     app.render().unwrap();
 
-    app.send_key(key(KeyCode::Char('z'))).unwrap();
+    app.send_key(key(KeyCode::Char('Z'))).unwrap();
 
     let status = app.state.status.clone().expect("a status message");
     assert!(
-        status.text.contains("no binding for 'z'"),
+        status.text.contains("no binding for 'Z'"),
         "should name the key: {}",
         status.text
     );

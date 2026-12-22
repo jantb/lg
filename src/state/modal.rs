@@ -144,6 +144,8 @@ pub enum Modal {
     ConfirmDestructive,
     /// The stash: its entries, and a new one being named.
     Stash,
+    /// The places the branch has been, to go back to.
+    Undo,
     /// The whole of the last error, which the status bar had to cut short.
     StatusDetails,
 }
@@ -347,6 +349,28 @@ pub enum PendingAction {
     /// Add a commit undoing this one.
     RevertCommit {
         sha: String,
+    },
+    /// Fold what is staged into this commit.
+    FixupInto {
+        sha: String,
+    },
+    /// Give this commit the message in the commit modal.
+    RewordCommit {
+        sha: String,
+        message: String,
+    },
+    DropCommit {
+        sha: String,
+    },
+    MoveCommit {
+        sha: String,
+        way: crate::git::Move,
+    },
+    /// Move the branch from `head` back to somewhere it has been.
+    GoBack {
+        head: String,
+        sha: String,
+        files: crate::git::UndoFiles,
     },
     /// Replay this commit, from another branch, onto the current one.
     CherryPick {
@@ -664,18 +688,43 @@ impl AppState {
     /// Open the commit modal on amending the last commit: its message in the
     /// editor, ready to be changed, and the staged changes going into it.
     pub fn open_amend_modal(&mut self) {
+        let message = crate::git::head_commit_message();
+        if self.edit_message_of_commit("amend", message) {
+            self.commit_reword = None;
+            self.set_status(
+                "amending the last commit \u{2014} Ctrl+S replaces it, Ctrl+T makes a new commit instead",
+                false,
+            );
+        }
+    }
+
+    /// Open the commit modal on giving `sha` another message.
+    pub fn open_reword_modal(&mut self, sha: &str) {
+        let message = crate::git::commit_message(sha);
+        if self.edit_message_of_commit("reword", message) {
+            self.commit_reword = Some(sha.to_string());
+            self.set_status(
+                format!("rewording {sha} \u{2014} Ctrl+S saves the message, Ctrl+T leaves it"),
+                false,
+            );
+        }
+    }
+
+    /// Put a commit's message in the commit modal, setting aside the one being
+    /// written. False when it cannot be done, with the reason in the status.
+    fn edit_message_of_commit(&mut self, what: &str, message: anyhow::Result<String>) -> bool {
         if self.generating() {
             self.set_status(
                 "a message is being written: wait for it, or Ctrl+R in the commit modal",
                 false,
             );
-            return;
+            return false;
         }
-        let message = match crate::git::head_commit_message() {
+        let message = match message {
             Ok(message) => message,
             Err(err) => {
-                self.set_status(format!("nothing to amend: {err}"), true);
-                return;
+                self.set_status(format!("nothing to {what}: {err}"), true);
+                return false;
             }
         };
         if !self.commit_amend {
@@ -686,16 +735,14 @@ impl AppState {
         self.modal = Modal::Commit;
         self.commit_files_scroll = 0;
         self.commit_cursor = self.commit_message.chars().count();
-        self.set_status(
-            "amending the last commit \u{2014} Ctrl+S replaces it, Ctrl+T makes a new commit instead",
-            false,
-        );
+        true
     }
 
     /// Turn amending off, putting back the message that was being written
     /// before it was turned on.
     pub fn leave_amend(&mut self) {
         self.commit_amend = false;
+        self.commit_reword = None;
         self.commit_message = self.commit_amend_draft.take().unwrap_or_default();
         self.commit_cursor = self.commit_message.chars().count();
         self.set_status("writing a new commit", false);

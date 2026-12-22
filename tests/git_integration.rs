@@ -28,6 +28,8 @@ mod release;
 mod repo_target;
 #[path = "git_integration/reset.rs"]
 mod reset;
+#[path = "git_integration/rewrite.rs"]
+mod rewrite;
 #[path = "git_integration/stash.rs"]
 mod stash;
 #[path = "git_integration/status.rs"]

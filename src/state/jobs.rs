@@ -248,6 +248,8 @@ pub enum OperationKind {
     /// the working tree it rewrites, so `worktree` stays free for git's own
     /// linked worktrees.
     WorkingTree,
+    /// Swaps a commit with the one beside it.
+    MoveCommit(crate::git::Move),
     /// Changes something on GitHub and nothing here: a review, a merge, a new
     /// pull request. What GitHub lists is read again afterwards.
     GitHub,

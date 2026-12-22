@@ -26,6 +26,7 @@ pub mod stage_all;
 pub mod stash;
 pub mod status;
 pub mod text_input;
+pub mod undo;
 pub mod worktree;
 
 /// Splits `text` into chunks no wider than `width`, breaking on spaces so a

@@ -64,4 +64,5 @@ pub const SECTIONS: &[Section] = &[
     commit::PUSH_MODAL,
     overlays::ERROR_DETAILS,
     actions::STASH,
+    actions::UNDO,
 ];

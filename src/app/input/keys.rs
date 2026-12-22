@@ -234,6 +234,10 @@ pub(super) fn dispatch_key<H: AppHost>(host: &mut H, k: KeyEvent) -> Result<()> 
             panel::stash::handle_key(host.state_mut(), k)?;
             return Ok(());
         }
+        Modal::Undo => {
+            panel::undo::handle_key(host.state_mut(), k);
+            return Ok(());
+        }
         Modal::StatusDetails => {
             let area = host.area()?;
             panel::details::handle_key(host.state_mut(), k, area)?;
@@ -306,6 +310,10 @@ pub(super) fn dispatch_key<H: AppHost>(host: &mut H, k: KeyEvent) -> Result<()> 
         }
         KeyCode::Char('q') => {
             host.state_mut().request_quit();
+            return Ok(());
+        }
+        KeyCode::Char('z') => {
+            panel::undo::open(host.state_mut());
             return Ok(());
         }
         KeyCode::Char('!') => {

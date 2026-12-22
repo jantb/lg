@@ -27,7 +27,7 @@ pub use branches::*;
 pub use conflict::ConflictState;
 pub use filter::{ListFilter, visible_position};
 pub use flow::*;
-pub use forms::{AuthorForm, DeleteBranchForm, StashForm, WorktreeForm};
+pub use forms::{AuthorForm, DeleteBranchForm, StashForm, UndoForm, WorktreeForm};
 pub use jobs::*;
 pub use merge_editor::*;
 pub use modal::*;
@@ -172,6 +172,9 @@ pub struct AppState {
     /// The message that was being written before amend put the last commit's
     /// in its place, for turning amend off again.
     pub commit_amend_draft: Option<String>,
+    /// The commit being given another message, when it is not the last one
+    /// that is being amended.
+    pub commit_reword: Option<String>,
     pub commit_author: String,
     pub author: AuthorForm,
     pub llm_model: String,
@@ -299,6 +302,7 @@ pub struct AppState {
     pub delete_branch: DeleteBranchForm,
     pub worktree_form: WorktreeForm,
     pub stash: StashForm,
+    pub undo: UndoForm,
     pub branch_view: BranchView,
     pub nested_repo_branch_view: BranchView,
 }
@@ -382,6 +386,7 @@ impl AppState {
             commit_files_scroll: 0,
             commit_amend: false,
             commit_amend_draft: None,
+            commit_reword: None,
             commit_author: String::new(),
             author: AuthorForm::default(),
             llm_model: crate::llm::current_model(),
@@ -469,6 +474,7 @@ impl AppState {
             delete_branch: DeleteBranchForm::default(),
             worktree_form: WorktreeForm::default(),
             stash: StashForm::default(),
+            undo: UndoForm::default(),
             branch_view: BranchView::Local,
             nested_repo_branch_view: BranchView::Local,
         }

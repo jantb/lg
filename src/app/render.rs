@@ -170,6 +170,7 @@ fn draw(frame: &mut Frame, state: &AppState) -> Option<String> {
         Modal::Worktree => panel::worktree::render(state, area, frame),
         Modal::ConfirmDestructive => panel::confirm::render(state, area, frame),
         Modal::Stash => panel::stash::render(state, area, frame),
+        Modal::Undo => panel::undo::render(state, area, frame),
         Modal::StatusDetails => panel::details::render(state, area, frame),
     }
     // Last, so a selection inside a modal reads what the modal drew.

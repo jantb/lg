@@ -83,7 +83,9 @@ pub fn render(state: &AppState, area: Rect, frame: &mut Frame) {
         None => (
             state.commit_message.clone(),
             state.commit_cursor,
-            if state.commit_amend {
+            if let Some(sha) = &state.commit_reword {
+                format!("Reword {sha}")
+            } else if state.commit_amend {
                 "Amend last commit".to_owned()
             } else {
                 "Commit message".to_owned()
@@ -186,7 +188,9 @@ pub fn render(state: &AppState, area: Rect, frame: &mut Frame) {
             Span::styled(progress, Style::default().fg(Color::DarkGray)),
         ]))
     } else {
-        let (commit, toggle) = if state.commit_amend {
+        let (commit, toggle) = if state.commit_reword.is_some() {
+            (" save message  ", " leave it  ")
+        } else if state.commit_amend {
             (" amend  ", " new commit  ")
         } else {
             (" commit  ", " amend  ")
@@ -662,6 +666,23 @@ pub fn handle_key(state: &mut AppState, key: KeyEvent) -> Result<()> {
                 state.set_status(BACKGROUND_NOTICE, false);
             }
             state.modal = Modal::None;
+        }
+        KeyCode::Char('s' | 'p') if ctrl && state.commit_reword.is_some() => {
+            if let Some(sha) = state.commit_reword.clone()
+                && !state.commit_message.trim().is_empty()
+            {
+                state.push_after_commit = false;
+                state.pending_action = Some(PendingAction::RewordCommit {
+                    sha,
+                    message: state.commit_message.clone(),
+                });
+            }
+        }
+        KeyCode::Char('r') if ctrl && state.commit_reword.is_some() => {
+            state.set_status(
+                "the model writes messages for what is staged, not for an earlier commit",
+                false,
+            );
         }
         KeyCode::Char('s') if ctrl => {
             if !generating && !state.commit_message.trim().is_empty() {

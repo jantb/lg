@@ -23,8 +23,10 @@ pub mod patch;
 mod plain;
 mod release;
 mod remote;
+mod rewrite;
 mod stash;
 mod status;
+mod undo;
 mod worktree;
 
 pub use attrs::{
@@ -70,8 +72,8 @@ pub use flow::{
     marker_line, orphan_branches, stage_resolved_conflicts, validate_conflict_resolution,
 };
 pub use history::{
-    amend_commit, cherry_pick_commit, full_sha, head_commit_message, head_published_on,
-    revert_commit,
+    amend_commit, cherry_pick_commit, commit_message, full_sha, head_commit_message,
+    head_published_on, revert_commit,
 };
 pub use index::{
     commit, delete_worktree_path, rollback_worktree_path, stage, stage_all, unstage, unstage_all,
@@ -90,11 +92,13 @@ pub use remote::{
     FetchOutcome, ForcePushPlan, fetch_updates, force_push_plan, merge_upstream, pull, push,
     push_force_with_lease, push_with_upstream, remote_url, remote_urls, set_branch_upstream,
 };
+pub use rewrite::{Move, drop_commit, fixup_into, move_commit, reword_commit};
 pub use stash::{StashEntry, stash_apply, stash_drop, stash_list, stash_pop, stash_push};
 pub use status::{
     FileEntry, all_ignored, parse_porcelain, parse_porcelain_xy, status_entries,
     status_entries_with, status_porcelain,
 };
+pub use undo::{UndoFiles, UndoPoint, go_back, undo_points};
 pub use worktree::{
     Worktree, common_git_dir, default_worktree_path, forget_resolved_dirs, main_worktree,
     parse_worktree_list, preferred_base_ref, same_dir, worktree_add, worktree_add_detached,

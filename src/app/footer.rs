@@ -37,6 +37,7 @@ fn modal_section(modal: Modal) -> Option<&'static str> {
         Modal::Worktree => "New worktree",
         Modal::ConfirmDestructive => "Confirm prompts",
         Modal::Stash => "Stash",
+        Modal::Undo => "Undo",
         Modal::StatusDetails => "Error details",
     })
 }
@@ -462,6 +463,7 @@ mod tests {
             Modal::Worktree,
             Modal::ConfirmDestructive,
             Modal::Stash,
+            Modal::Undo,
         ];
         let state = AppState::new();
         for modal in modals {

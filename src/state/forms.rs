@@ -86,6 +86,15 @@ impl Default for DeleteBranchForm {
     }
 }
 
+/// The undo modal: where the branch was when the list was read, the places it
+/// has been, and the one picked.
+#[derive(Default)]
+pub struct UndoForm {
+    pub head: String,
+    pub points: Vec<crate::git::UndoPoint>,
+    pub idx: usize,
+}
+
 /// The stash modal: what the stash held when it was last read, the entry
 /// picked, and the name of a new entry while one is being typed.
 #[derive(Default)]

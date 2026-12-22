@@ -58,6 +58,32 @@ impl App {
             PendingAction::ApplyLines { op, hunk, lines } => {
                 self.apply_to_hunk(op, move || crate::git::hunk::apply_lines(op, &hunk, &lines))
             }
+            PendingAction::FixupInto { sha } => {
+                self.replay_commit("folding in", move || crate::git::fixup_into(&sha));
+            }
+            // The commit modal closes behind it, as behind any other commit.
+            PendingAction::RewordCommit { sha, message } => spawn_operation(
+                &mut self.state,
+                "rewording",
+                OperationKind::Commit,
+                move || crate::git::reword_commit(&sha, &message),
+            ),
+            PendingAction::DropCommit { sha } => {
+                self.replay_commit("dropping commit", move || crate::git::drop_commit(&sha));
+            }
+            PendingAction::MoveCommit { sha, way } => {
+                spawn_operation(
+                    &mut self.state,
+                    "moving commit",
+                    OperationKind::MoveCommit(way),
+                    move || crate::git::move_commit(&sha, way),
+                );
+            }
+            PendingAction::GoBack { head, sha, files } => {
+                self.replay_commit("going back", move || {
+                    crate::git::go_back(&head, &sha, files)
+                });
+            }
             PendingAction::RevertCommit { sha } => self.replay_commit("reverting", move || {
                 Ok(last_line_or(&crate::git::revert_commit(&sha)?, "reverted"))
             }),

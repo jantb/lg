@@ -365,6 +365,7 @@ impl App {
                     self.state.commit_message.clear();
                     self.state.commit_cursor = 0;
                     self.state.commit_amend = false;
+                    self.state.commit_reword = None;
                     self.state.commit_amend_draft = None;
                     if self.state.push_after_commit {
                         self.state.push_after_commit = false;
@@ -392,6 +393,17 @@ impl App {
             OperationMsg::Progress(_) => {}
         }
         self.after_github_operation(kind, succeeded);
+        if let OperationKind::MoveCommit(way) = kind
+            && succeeded
+        {
+            // The commit has another name now, so the refresh cannot find it
+            // again; the selection goes to where it moved.
+            let idx = &mut self.state.commits_list.idx;
+            *idx = match way {
+                crate::git::Move::Older => *idx + 1,
+                crate::git::Move::Newer => idx.saturating_sub(1),
+            };
+        }
         if kind == OperationKind::Stash && self.state.modal == Modal::Stash {
             self.state.stash.reload();
         }
@@ -682,6 +694,7 @@ fn refresh_scope_after(state: &AppState, kind: OperationKind) -> RefreshScope {
         | OperationKind::FileSystem
         | OperationKind::Stash => RefreshScope::Files,
         OperationKind::Commit
+        | OperationKind::MoveCommit(_)
         | OperationKind::MergeUpstream
         | OperationKind::GitHub
         | OperationKind::OpenPullRequest => RefreshScope::Repository,

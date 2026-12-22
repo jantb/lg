@@ -92,6 +92,10 @@ pub(super) fn handle_modal_mouse(state: &mut AppState, area: Rect, m: &MouseEven
                 Modal::ConfirmDestructive => panel::confirm::handle_mouse(state, area, m),
                 Modal::Push => panel::push::handle_mouse(state, area, m),
                 Modal::Stash => panel::stash::handle_mouse(state, area, m),
+                Modal::Undo => {
+                    panel::undo::handle_mouse(state, area, m);
+                    Ok(())
+                }
                 _ => Ok(()),
             };
             if let Err(err) = handled {
