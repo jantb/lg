@@ -82,9 +82,7 @@ mod tests {
 
     #[test]
     fn load_nonexistent_returns_workspace_not_found() {
-        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("temp")
-            .join("workspace_nonexistent");
+        let base = crate::test_support::scratch_root().join("workspace_nonexistent");
         let home = base.join("home");
         let root = base.join("workspace");
         let _ = std::fs::remove_dir_all(&base);
@@ -100,9 +98,7 @@ mod tests {
 
     #[test]
     fn save_load_roundtrip_filesystem() {
-        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("temp")
-            .join("workspace_roundtrip");
+        let base = crate::test_support::scratch_root().join("workspace_roundtrip");
         let home = base.join("home");
         let root = base.join("workspace");
         let _ = std::fs::remove_dir_all(&base);

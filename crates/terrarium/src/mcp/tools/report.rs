@@ -172,8 +172,7 @@ mod tests {
 
     #[test]
     fn long_output_is_written_to_global_terrarium_state() {
-        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("temp")
+        let base = crate::test_support::scratch_root()
             .join(format!("global_output_state_{}", uuid::Uuid::new_v4()));
         let home = base.join("home");
         let project = base.join("project");

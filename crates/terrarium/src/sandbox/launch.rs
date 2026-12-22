@@ -98,9 +98,8 @@ mod tests {
     use std::fs;
 
     fn temp_dir(label: &str) -> PathBuf {
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("temp")
-            .join(format!("{}_{}", label, uuid::Uuid::new_v4()));
+        let dir =
+            crate::test_support::scratch_root().join(format!("{}_{}", label, uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
         dir
     }

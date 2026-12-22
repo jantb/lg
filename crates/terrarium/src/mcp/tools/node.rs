@@ -561,8 +561,7 @@ mod tests {
 
     /// A scratch project directory holding just the marker files a test needs.
     fn dir_with(files: &[(&str, &str)]) -> PathBuf {
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("temp")
+        let dir = crate::test_support::scratch_root()
             .join(format!("node_tools_{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
         for (name, contents) in files {

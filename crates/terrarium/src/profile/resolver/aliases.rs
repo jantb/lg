@@ -119,8 +119,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn resolve_adds_project_root_symlink_alias_rules() {
-        let base = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("temp")
+        let base = crate::test_support::scratch_root()
             .join(format!("symlink_root_alias_{}", uuid::Uuid::new_v4()));
         let project = base.join("project");
         let alias = base.join("project-link");

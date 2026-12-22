@@ -326,9 +326,7 @@ mod tests {
     use serde_json::json;
 
     fn temp_dir(name: &str) -> PathBuf {
-        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("temp")
-            .join(name);
+        let base = crate::test_support::scratch_root().join(name);
         let _ = std::fs::remove_dir_all(&base);
         base
     }
@@ -552,9 +550,7 @@ mod tests {
 
     #[test]
     fn create_directory_rejects_traversal() {
-        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("temp")
-            .join("create_dir_traversal");
+        let base = crate::test_support::scratch_root().join("create_dir_traversal");
         std::fs::create_dir_all(&base).unwrap();
 
         let err = create_directory(&base, Some(json!({ "path": "../../escape" }))).unwrap_err();

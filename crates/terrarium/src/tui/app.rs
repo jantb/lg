@@ -271,9 +271,8 @@ mod tests {
     use crate::config::global::override_home_for_tests;
 
     fn temp_root(label: &str) -> (PathBuf, PathBuf, crate::config::global::TestHomeGuard) {
-        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("temp")
-            .join(format!("{}_{}", label, uuid::Uuid::new_v4()));
+        let base =
+            crate::test_support::scratch_root().join(format!("{}_{}", label, uuid::Uuid::new_v4()));
         let home = base.join("home");
         let root = base.join("project");
         std::fs::create_dir_all(&root).unwrap();

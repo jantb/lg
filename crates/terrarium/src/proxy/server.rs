@@ -686,8 +686,7 @@ mod tests {
 
     #[test]
     fn load_allowed_domains_reads_workspace_config() {
-        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("temp")
+        let base = crate::test_support::scratch_root()
             .join(format!("proxy_workspace_domains_{}", uuid::Uuid::new_v4()));
         let home = base.join("home");
         let workspace = base.join("workspace");

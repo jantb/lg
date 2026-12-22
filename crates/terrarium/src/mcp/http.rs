@@ -170,8 +170,7 @@ mod tests {
     const PING: &str = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
 
     async fn post(headers: &[(axum::http::HeaderName, &'static str)]) -> Response {
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("temp")
+        let root = crate::test_support::scratch_root()
             .join(format!("mcp_http_post_{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
         let _home = crate::config::global::override_home_for_tests(root.join("home"));

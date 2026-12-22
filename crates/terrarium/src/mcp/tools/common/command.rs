@@ -345,9 +345,8 @@ mod tests {
     }
 
     fn scratch_project(label: &str) -> (PathBuf, PathBuf, crate::config::global::TestHomeGuard) {
-        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("temp")
-            .join(format!("{label}_{}", uuid::Uuid::new_v4()));
+        let base =
+            crate::test_support::scratch_root().join(format!("{label}_{}", uuid::Uuid::new_v4()));
         let project = base.join("project");
         std::fs::create_dir_all(&project).unwrap();
         let guard = crate::config::global::override_home_for_tests(base.join("home"));

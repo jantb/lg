@@ -60,9 +60,7 @@ mod tests {
 
     /// Writes a profile with `preset` into a scratch project and returns its root.
     fn project_with_preset(name: &str, preset: &str) -> (PathBuf, PathBuf, TestHomeGuard) {
-        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("temp")
-            .join(name);
+        let base = crate::test_support::scratch_root().join(name);
         let project = base.join("project");
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&project).unwrap();
@@ -122,9 +120,7 @@ mod tests {
 
     #[test]
     fn defaults_to_cargo_mode_when_profile_missing() {
-        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("temp")
-            .join("mcp_tools_missing_profile");
+        let base = crate::test_support::scratch_root().join("mcp_tools_missing_profile");
         let project = base.join("project");
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&project).unwrap();

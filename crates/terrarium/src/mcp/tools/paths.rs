@@ -112,9 +112,7 @@ mod tests {
     use serde_json::json;
 
     fn temp_dir(name: &str) -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("temp")
-            .join(name)
+        crate::test_support::scratch_root().join(name)
     }
 
     #[test]

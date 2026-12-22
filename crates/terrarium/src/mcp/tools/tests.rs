@@ -7,9 +7,7 @@ use crate::config::workspace::{WorkspaceConfig, WorkspaceProject};
 use serde_json::json;
 
 fn temp_dir(name: &str) -> PathBuf {
-    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("temp")
-        .join(name);
+    let base = crate::test_support::scratch_root().join(name);
     let _ = std::fs::remove_dir_all(&base);
     base
 }

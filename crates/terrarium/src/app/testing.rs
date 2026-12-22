@@ -7,11 +7,9 @@ use std::path::PathBuf;
 
 use crate::config::global::{TestHomeGuard, override_home_for_tests};
 
-/// A fresh scratch directory under `temp/`. The caller removes it.
+/// A fresh scratch directory outside the checkout. The caller removes it.
 pub(super) fn temp_dir() -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("temp")
-        .join(format!("test_{}", uuid::Uuid::new_v4()));
+    let dir = crate::test_support::scratch_root().join(format!("test_{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -19,9 +17,7 @@ pub(super) fn temp_dir() -> PathBuf {
 /// Returns `(base, project_dir, home_guard)`. `base` contains both `home/` and
 /// `project/`. Drop the guard when done; remove `base` for cleanup.
 pub(super) fn temp_project() -> (PathBuf, PathBuf, TestHomeGuard) {
-    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("temp")
-        .join(format!("test_{}", uuid::Uuid::new_v4()));
+    let base = crate::test_support::scratch_root().join(format!("test_{}", uuid::Uuid::new_v4()));
     let home = base.join("home");
     let project = base.join("project");
     std::fs::create_dir_all(&project).unwrap();

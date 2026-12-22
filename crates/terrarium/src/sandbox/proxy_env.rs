@@ -118,9 +118,8 @@ mod tests {
     /// An uninitialized project still gets the base allowlist.
     #[test]
     fn missing_profile_falls_back_to_none_preset_defaults() {
-        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("temp")
-            .join(format!("proxy_env_{}", uuid::Uuid::new_v4()));
+        let root =
+            crate::test_support::scratch_root().join(format!("proxy_env_{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
 
         let domains = allowed_domains(&root, None).unwrap();

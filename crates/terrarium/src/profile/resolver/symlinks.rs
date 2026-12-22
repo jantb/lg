@@ -233,9 +233,7 @@ mod tests {
     use std::os::unix::fs::symlink;
 
     fn temp_dir(label: &str) -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("temp")
-            .join(format!("{label}_{}", uuid::Uuid::new_v4()))
+        crate::test_support::scratch_root().join(format!("{label}_{}", uuid::Uuid::new_v4()))
     }
 
     /// A rust-preset profile rooted at `project`.

@@ -210,9 +210,7 @@ mod tests {
 
     #[test]
     fn load_malformed_toml_returns_error() {
-        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("temp")
-            .join("malformed_toml");
+        let base = crate::test_support::scratch_root().join("malformed_toml");
         let home = base.join("home");
         let root = base.join("project");
         let _ = std::fs::remove_dir_all(&base);
@@ -229,9 +227,7 @@ mod tests {
 
     #[test]
     fn save_load_roundtrip_filesystem() {
-        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("temp")
-            .join("roundtrip");
+        let base = crate::test_support::scratch_root().join("roundtrip");
         let home = base.join("home");
         let root = base.join("project");
         let _ = std::fs::remove_dir_all(&base);
@@ -261,9 +257,7 @@ mod tests {
 
     #[test]
     fn load_nonexistent_returns_profile_not_found() {
-        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("temp")
-            .join("nonexistent");
+        let base = crate::test_support::scratch_root().join("nonexistent");
         let home = base.join("home");
         let root = base.join("project");
         let _ = std::fs::remove_dir_all(&base);
@@ -315,9 +309,7 @@ preset = "rust"
     #[test]
     fn save_creates_sx_dir_with_restrictive_permissions() {
         use std::os::unix::fs::PermissionsExt;
-        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("temp")
-            .join("perms_check");
+        let base = crate::test_support::scratch_root().join("perms_check");
         let home = base.join("home");
         let root = base.join("project");
         let _ = std::fs::remove_dir_all(&base);

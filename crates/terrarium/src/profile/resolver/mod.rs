@@ -196,9 +196,7 @@ mod tests {
     use crate::config::workspace::WorkspaceProject;
 
     fn temp_dir(label: &str) -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("temp")
-            .join(format!("{label}_{}", uuid::Uuid::new_v4()))
+        crate::test_support::scratch_root().join(format!("{label}_{}", uuid::Uuid::new_v4()))
     }
 
     fn workspace_config(projects: &[(&str, &str)]) -> WorkspaceConfig {

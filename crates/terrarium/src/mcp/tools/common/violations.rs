@@ -77,9 +77,7 @@ mod tests {
     /// accepted, and `deny_unknown_fields` makes that worth pinning.
     #[test]
     fn report_violation_accepts_path_and_project() {
-        let base = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("temp")
-            .join("report_violation_path_project");
+        let base = crate::test_support::scratch_root().join("report_violation_path_project");
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("svc-a")).unwrap();
 
@@ -104,8 +102,7 @@ mod tests {
 
     #[test]
     fn report_violation_does_not_write_through_a_planted_symlink() {
-        let base = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("temp")
+        let base = crate::test_support::scratch_root()
             .join(format!("report_violation_symlink_{}", uuid::Uuid::new_v4()));
         let project = base.join("project");
         std::fs::create_dir_all(&project).unwrap();
