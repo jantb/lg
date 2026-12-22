@@ -261,6 +261,7 @@ fn on_screen(state: &AppState, rows: &[usize], at: usize) -> bool {
 /// After scrolling, keep the cursor on screen: once the hunk it was on has
 /// gone out of view, it moves to the one at the top of what is shown.
 pub(super) fn follow_scroll(state: &mut AppState) {
+    super::lines::follow_scroll(state);
     let rows = anchor_rows(state);
     let Some(at) = current_anchor(state) else {
         return;
@@ -319,6 +320,13 @@ pub(super) fn title_note(state: &AppState) -> Option<String> {
     }
     let hunks = hunks(state);
     let (at, hunk) = current(state)?;
+    if let Some(pick) = &state.line_pick {
+        return Some(format!(
+            "picking {} lines, {} marked",
+            hunk.side.label(),
+            pick.marked.len()
+        ));
+    }
     Some(format!(
         "hunk {}/{} {}",
         at + 1,
@@ -343,23 +351,31 @@ pub(super) fn toggle_stage(state: &mut AppState) {
     });
 }
 
-/// `d`: throw an unstaged hunk away, once the user has said yes.
-pub(super) fn discard(state: &mut AppState) {
-    let Some((_, hunk)) = actionable(state) else {
-        return;
-    };
+/// Whether changes of `hunk` can be thrown away; a status line says why not.
+pub(super) fn can_discard(state: &mut AppState, hunk: &ShownHunk) -> bool {
     if hunk.side != HunkSide::Worktree {
         state.set_status(
-            "only an unstaged hunk can be discarded \u{2014} space unstages this one first",
+            "only unstaged changes can be discarded \u{2014} space unstages these first",
             false,
         );
-        return;
+        return false;
     }
     if hunk.is_new {
         state.set_status(
             format!("{} is untracked: d in the Files pane deletes it", hunk.path),
             false,
         );
+        return false;
+    }
+    true
+}
+
+/// `d`: throw an unstaged hunk away, once the user has said yes.
+pub(super) fn discard(state: &mut AppState) {
+    let Some((_, hunk)) = actionable(state) else {
+        return;
+    };
+    if !can_discard(state, &hunk) {
         return;
     }
     let changed: Vec<String> = hunk
@@ -396,7 +412,7 @@ pub(super) fn discard(state: &mut AppState) {
 /// The hunk under the cursor, when it is one that can be staged or thrown
 /// away; otherwise a status line saying why not. A cursor that is off screen
 /// is brought to the screen first, so what is acted on is always in view.
-fn actionable(state: &mut AppState) -> Option<(usize, ShownHunk)> {
+pub(super) fn actionable(state: &mut AppState) -> Option<(usize, ShownHunk)> {
     follow_scroll(state);
     if matches!(state.diff_source, DiffSource::Commit(_)) {
         state.set_status(

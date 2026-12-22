@@ -117,7 +117,9 @@ impl AppState {
                 Some(PendingAction::EditFile { .. }) => Some("opening the editor"),
                 Some(PendingAction::Commit) => Some("committing"),
                 Some(PendingAction::AmendCommit) => Some("amending"),
-                Some(PendingAction::ApplyHunk { .. }) => Some("applying hunk"),
+                Some(PendingAction::ApplyHunk { .. } | PendingAction::ApplyLines { .. }) => {
+                    Some("applying hunk")
+                }
                 Some(PendingAction::RevertCommit { .. }) => Some("reverting"),
                 Some(PendingAction::CherryPick { .. }) => Some("cherry-picking"),
                 Some(

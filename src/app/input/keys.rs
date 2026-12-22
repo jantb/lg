@@ -316,6 +316,10 @@ pub(super) fn dispatch_key<H: AppHost>(host: &mut H, k: KeyEvent) -> Result<()> 
             host.state_mut().status = None;
             return Ok(());
         }
+        KeyCode::Esc if host.state().focus == Pane::Main && host.state().line_pick.is_some() => {
+            host.state_mut().line_pick = None;
+            return Ok(());
+        }
         // A filter on the focused list goes before anything Esc would stop.
         KeyCode::Esc
             if host

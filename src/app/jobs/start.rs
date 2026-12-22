@@ -319,6 +319,7 @@ pub(super) fn load_selected_diff(state: &mut AppState, force: bool) {
     if !same_source {
         state.diff_offset = 0;
         state.diff_hunk = crate::state::HunkCursor::default();
+        state.line_pick = None;
         state.log_commit = 0;
         state.set_diff_text(if matches!(source, DiffSource::None) {
             String::new()

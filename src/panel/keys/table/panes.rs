@@ -553,6 +553,11 @@ pub(super) const DIFF_PANE: Section = Section {
             footer: Some(("d", "discard")),
         },
         Binding {
+            key: "Enter",
+            help: "Pick single lines of the hunk",
+            footer: Some(("Enter", "pick lines")),
+        },
+        Binding {
             key: "combined view",
             help: "Staged hunks above, unstaged below",
             footer: None,
@@ -585,6 +590,40 @@ pub(super) const DIFF_PANE: Section = Section {
     ],
     footer_meta: Some((0, "Diff")),
     footer_order: &[
-        "space", "d", "] / [", "v", "o", "j/k", "C", "g/G", "p", "a", "L", "f", "?",
+        "space", "Enter", "d", "] / [", "v", "o", "j/k", "C", "g/G", "p", "a", "L", "f", "?",
     ],
+};
+
+pub(super) const PICKING_LINES: Section = Section {
+    title: "Picking lines",
+    pane: None,
+    bindings: &[
+        Binding {
+            key: "j/k",
+            help: "Move over the lines the hunk changes",
+            footer: Some(("j/k", "line")),
+        },
+        Binding {
+            key: "x",
+            help: "Mark the line, to act on several at once",
+            footer: Some(("x", "mark")),
+        },
+        Binding {
+            key: "space",
+            help: "Stage or unstage the marked lines",
+            footer: Some(("space", "stage")),
+        },
+        Binding {
+            key: "d",
+            help: "Discard the marked lines (confirms)",
+            footer: Some(("d", "discard")),
+        },
+        Binding {
+            key: "Enter / Esc",
+            help: "Back to whole hunks",
+            footer: Some(("Esc", "whole hunks")),
+        },
+    ],
+    footer_meta: Some((0, "Lines")),
+    footer_order: &["space", "x", "d", "j/k", "Enter / Esc", "?"],
 };

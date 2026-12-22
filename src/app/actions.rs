@@ -51,7 +51,12 @@ impl App {
 
             PendingAction::Commit => self.commit(),
             PendingAction::AmendCommit => self.amend(),
-            PendingAction::ApplyHunk { op, hunk } => self.apply_hunk(op, *hunk),
+            PendingAction::ApplyHunk { op, hunk } => {
+                self.apply_to_hunk(op, move || crate::git::hunk::apply_hunk(op, &hunk))
+            }
+            PendingAction::ApplyLines { op, hunk, lines } => {
+                self.apply_to_hunk(op, move || crate::git::hunk::apply_lines(op, &hunk, &lines))
+            }
             PendingAction::RevertCommit { sha } => self.replay_commit("reverting", move || {
                 Ok(last_line_or(&crate::git::revert_commit(&sha)?, "reverted"))
             }),
@@ -429,16 +434,17 @@ impl App {
     /// Stage, unstage or discard one hunk. Discarding writes the file, so it
     /// waits for the working tree like a rollback does; the other two only
     /// touch the index.
-    fn apply_hunk(&mut self, op: crate::git::hunk::HunkOp, hunk: crate::git::hunk::ShownHunk) {
+    fn apply_to_hunk<F>(&mut self, op: crate::git::hunk::HunkOp, work: F)
+    where
+        F: FnOnce() -> Result<String> + Send + 'static,
+    {
         use crate::git::hunk::HunkOp;
         let (label, kind) = match op {
             HunkOp::Stage => ("staging hunk", OperationKind::Index),
             HunkOp::Unstage => ("unstaging hunk", OperationKind::Index),
             HunkOp::Discard => ("discarding hunk", OperationKind::FileSystem),
         };
-        spawn_operation(&mut self.state, label, kind, move || {
-            crate::git::hunk::apply_hunk(op, &hunk)
-        });
+        spawn_operation(&mut self.state, label, kind, work);
     }
 
     /// Revert or cherry-pick one commit. A conflict opens the conflict modal,

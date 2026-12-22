@@ -47,6 +47,93 @@ fn diff_pane_app() -> lg::app::HeadlessApp<TestBackend> {
     app
 }
 
+fn pending_lines(state: &AppState) -> Option<(HunkOp, Vec<String>)> {
+    match &state.pending_action {
+        Some(PendingAction::ApplyLines { op, hunk, lines }) => Some((
+            *op,
+            lines
+                .iter()
+                .map(|at| hunk.hunk.lines[*at].to_patch_line())
+                .collect(),
+        )),
+        _ => None,
+    }
+}
+
+#[test]
+fn single_lines_of_a_hunk_can_be_staged() {
+    for view in [DiffViewMode::Unified, DiffViewMode::SideBySide] {
+        let mut app = diff_pane_app();
+        app.state.diff_view_mode = view;
+
+        app.send_key(key(KeyCode::Enter)).unwrap();
+        app.send_key(key(KeyCode::Char('j'))).unwrap();
+        app.send_key(key(KeyCode::Char(' '))).unwrap();
+
+        assert_eq!(
+            pending_lines(&app.state),
+            Some((HunkOp::Stage, vec!["+line ten".to_string()]))
+        );
+    }
+}
+
+#[test]
+fn marked_lines_are_dealt_with_together_and_discarding_asks_first() {
+    let mut app = diff_pane_app();
+    app.send_key(key(KeyCode::Enter)).unwrap();
+    app.send_key(key(KeyCode::Char('x'))).unwrap();
+    app.send_key(key(KeyCode::Char('x'))).unwrap();
+
+    app.send_key(key(KeyCode::Char('d'))).unwrap();
+    assert!(app.state.pending_action.is_none());
+    app.send_key(key(KeyCode::Char('y'))).unwrap();
+
+    assert_eq!(
+        pending_lines(&app.state),
+        Some((
+            HunkOp::Discard,
+            vec!["-line 10".to_string(), "+line ten".to_string()]
+        ))
+    );
+}
+
+#[test]
+fn escape_goes_back_from_lines_to_whole_hunks() {
+    let mut app = diff_pane_app();
+    app.send_key(key(KeyCode::Enter)).unwrap();
+    app.send_key(key(KeyCode::Esc)).unwrap();
+    app.send_key(key(KeyCode::Char(' '))).unwrap();
+    assert!(pending_hunk(&app.state).is_some());
+}
+
+/// The cursor is drawn on the line it acts on, wherever wrapping put it.
+#[test]
+fn the_line_cursor_is_on_the_line_it_acts_on() {
+    let mut app = diff_pane_app();
+    app.send_key(key(KeyCode::Enter)).unwrap();
+    app.send_key(key(KeyCode::Char('j'))).unwrap();
+
+    let buffer = app.terminal.backend().buffer();
+    let selection = panel_selection_background();
+    let marked: Vec<String> = (0..buffer.area.height)
+        .map(|y| {
+            (0..buffer.area.width)
+                .filter(|x| buffer[(*x, y)].style().bg == Some(selection))
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .filter(|row| row.contains("line"))
+        .collect();
+    assert_eq!(marked.len(), 1, "{marked:?}");
+    assert!(marked[0].contains("+line ten"), "{marked:?}");
+}
+
+fn panel_selection_background() -> Color {
+    lg::ui::palette::selection()
+        .bg
+        .expect("the selection has a background")
+}
+
 fn pending_hunk(state: &AppState) -> Option<(HunkOp, HunkSide, String)> {
     match &state.pending_action {
         Some(PendingAction::ApplyHunk { op, hunk }) => {

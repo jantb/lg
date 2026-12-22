@@ -146,3 +146,187 @@ fn hunks_stage_whatever_the_users_diff_settings() {
     assert!(text.contains("+++ b/notes.txt\n"), "{text}");
     assert!(!text.contains('\x1b'), "{text}");
 }
+
+/// The positions in a hunk of the lines reading `texts`, markers included.
+fn lines_reading(
+    hunk: &lg::git::hunk::ShownHunk,
+    texts: &[&str],
+) -> std::collections::BTreeSet<usize> {
+    let picked: std::collections::BTreeSet<usize> = hunk
+        .hunk
+        .lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| texts.contains(&line.to_patch_line().as_str()))
+        .map(|(at, _)| at)
+        .collect();
+    assert_eq!(picked.len(), texts.len(), "{:?}", hunk.hunk.lines);
+    picked
+}
+
+/// `a b c` committed, with `a` and `b` replaced and a line added at the end.
+fn three_lines_edited() -> TempDir {
+    let dir = init_repo();
+    fs::write(dir.path().join("abc.txt"), "a\nb\nc\n").unwrap();
+    commit_all(dir.path(), "base");
+    fs::write(dir.path().join("abc.txt"), "A\nB\nc\nd\n").unwrap();
+    dir
+}
+
+fn index_text(dir: &Path, path: &str) -> String {
+    stdout_of(dir, &["show", &format!(":{path}")])
+}
+
+fn apply_reading(
+    dir: &Path,
+    op: lg::git::hunk::HunkOp,
+    side: lg::git::hunk::HunkSide,
+    path: &str,
+    texts: &[&str],
+) -> anyhow::Result<String> {
+    let hunk = side_hunks(&pane_hunks(dir, path), side).remove(0);
+    let picked = lines_reading(&hunk, texts);
+    lg::git::with_repo(dir, || lg::git::hunk::apply_lines(op, &hunk, &picked))
+}
+
+#[test]
+fn staging_picked_lines_stages_those_and_no_others() {
+    use lg::git::hunk::{HunkOp, HunkSide};
+    for (picked, staged) in [
+        (&["-a", "+A"][..], "A\nb\nc\n"),
+        (&["-b", "+B"], "a\nB\nc\n"),
+        (&["+d"], "a\nb\nc\nd\n"),
+        (&["-b"], "a\nc\n"),
+        (&["+B"], "a\nb\nB\nc\n"),
+        (&["-a", "-b", "+A", "+B"], "A\nB\nc\n"),
+    ] {
+        let dir = three_lines_edited();
+        apply_reading(
+            dir.path(),
+            HunkOp::Stage,
+            HunkSide::Worktree,
+            "abc.txt",
+            picked,
+        )
+        .unwrap();
+        assert_eq!(index_text(dir.path(), "abc.txt"), staged, "{picked:?}");
+        assert_eq!(
+            fs::read_to_string(dir.path().join("abc.txt")).unwrap(),
+            "A\nB\nc\nd\n",
+            "staging leaves the file alone"
+        );
+    }
+}
+
+#[test]
+fn unstaging_and_discarding_picked_lines_undoes_only_them() {
+    use lg::git::hunk::{HunkOp, HunkSide};
+    for (picked, left) in [
+        (&["-a", "+A"][..], "a\nB\nc\nd\n"),
+        (&["-b", "+B"], "A\nb\nc\nd\n"),
+        (&["+d"], "A\nB\nc\n"),
+    ] {
+        let dir = three_lines_edited();
+        apply_reading(
+            dir.path(),
+            HunkOp::Discard,
+            HunkSide::Worktree,
+            "abc.txt",
+            picked,
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.path().join("abc.txt")).unwrap(),
+            left,
+            "{picked:?}"
+        );
+
+        let dir = three_lines_edited();
+        stage_in(dir.path(), "abc.txt");
+        apply_reading(
+            dir.path(),
+            HunkOp::Unstage,
+            HunkSide::Staged,
+            "abc.txt",
+            picked,
+        )
+        .unwrap();
+        assert_eq!(index_text(dir.path(), "abc.txt"), left, "{picked:?}");
+    }
+}
+
+#[test]
+fn part_of_a_new_or_deleted_file_can_be_staged() {
+    use lg::git::hunk::{HunkOp, HunkSide};
+    let dir = three_lines_edited();
+    fs::write(dir.path().join("new.txt"), "one\ntwo\nthree\n").unwrap();
+    apply_reading(
+        dir.path(),
+        HunkOp::Stage,
+        HunkSide::Worktree,
+        "new.txt",
+        &["+two"],
+    )
+    .unwrap();
+    assert_eq!(index_text(dir.path(), "new.txt"), "two\n");
+
+    apply_reading(
+        dir.path(),
+        HunkOp::Stage,
+        HunkSide::Worktree,
+        "new.txt",
+        &["+one"],
+    )
+    .unwrap();
+    apply_reading(
+        dir.path(),
+        HunkOp::Unstage,
+        HunkSide::Staged,
+        "new.txt",
+        &["+two"],
+    )
+    .unwrap();
+    assert_eq!(index_text(dir.path(), "new.txt"), "one\n");
+
+    fs::remove_file(dir.path().join("abc.txt")).unwrap();
+    apply_reading(
+        dir.path(),
+        HunkOp::Stage,
+        HunkSide::Worktree,
+        "abc.txt",
+        &["-b"],
+    )
+    .unwrap();
+    assert_eq!(index_text(dir.path(), "abc.txt"), "a\nc\n");
+}
+
+/// Adding behind a last line that has no newline changes that line too, so
+/// the added line cannot be staged without it.
+#[test]
+fn a_missing_last_newline_never_corrupts_what_is_staged() {
+    use lg::git::hunk::{HunkOp, HunkSide};
+    let dir = init_repo();
+    fs::write(dir.path().join("end.txt"), "a\nlast").unwrap();
+    commit_all(dir.path(), "base");
+    fs::write(dir.path().join("end.txt"), "A\nlast\nmore\n").unwrap();
+
+    let refused = apply_reading(
+        dir.path(),
+        HunkOp::Stage,
+        HunkSide::Worktree,
+        "end.txt",
+        &["+more"],
+    );
+    assert!(refused.is_err());
+    assert_eq!(index_text(dir.path(), "end.txt"), "a\nlast");
+
+    apply_reading(
+        dir.path(),
+        HunkOp::Stage,
+        HunkSide::Worktree,
+        "end.txt",
+        &["-a", "+A"],
+    )
+    .unwrap();
+    assert_eq!(index_text(dir.path(), "end.txt"), "A\nlast");
+}

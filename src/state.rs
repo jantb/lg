@@ -138,6 +138,8 @@ pub struct AppState {
     pub diff_viewport_width: u16,
     /// The hunk the diff pane's hunk keys act on.
     pub diff_hunk: HunkCursor,
+    /// The lines being picked in the hunk under the cursor, while they are.
+    pub line_pick: Option<LinePick>,
     /// The commit of the branch log the log view's keys act on, counted from
     /// the top of the log.
     pub log_commit: usize,
@@ -354,6 +356,7 @@ impl AppState {
             diff_viewport_height: 0,
             diff_viewport_width: 0,
             diff_hunk: HunkCursor::default(),
+            line_pick: None,
             log_commit: 0,
             diff_hunks_cache: Default::default(),
             log_commits_cache: Default::default(),

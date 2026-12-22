@@ -9,6 +9,7 @@ use crate::{
 };
 
 mod hunks;
+mod lines;
 
 pub fn render(state: &AppState, area: Rect, frame: &mut Frame, focused: bool) {
     if let Some(id) = state.session_view() {
@@ -114,6 +115,8 @@ fn render_main_content(state: &AppState, area: Rect, frame: &mut Frame, focused:
     );
     let cursor_rows = if !focused {
         None
+    } else if state.line_pick.is_some() {
+        lines::cursor_rows(state, viewport_width)
     } else if hunks::log_shown(state) {
         hunks::cursor_log_rows(state, viewport_width)
     } else if hunks::hunks_shown(state) {
@@ -129,6 +132,14 @@ fn render_main_content(state: &AppState, area: Rect, frame: &mut Frame, focused:
             mark_cursor(row);
         }
     }
+    for row in lines::marked_rows(state, viewport_width) {
+        if let Some(row) = row
+            .checked_sub(offset as usize)
+            .and_then(|at| rows.get_mut(at))
+        {
+            mark_picked(row);
+        }
+    }
 
     frame.render_widget(Paragraph::new(rows).block(block), area);
 }
@@ -139,6 +150,21 @@ fn mark_cursor(row: &mut ratatui::text::Line<'static>) {
         .style
         .patch(crate::ui::palette::selection())
         .add_modifier(ratatui::style::Modifier::BOLD);
+    // A changed line's spans have a background of their own, which would hide
+    // the row's.
+    for span in &mut row.spans {
+        span.style = span.style.patch(crate::ui::palette::selection());
+    }
+}
+
+/// Mark a line picked for staging, in the gap between its two line numbers.
+fn mark_picked(row: &mut ratatui::text::Line<'static>) {
+    if let Some(gap) = row.spans.get_mut(1) {
+        *gap = ratatui::text::Span::styled(
+            "\u{25cf}",
+            ratatui::style::Style::default().fg(ratatui::style::Color::Yellow),
+        );
+    }
 }
 
 /// Keys for a session that is on screen but not holding the keyboard. The set
@@ -172,8 +198,13 @@ pub fn handle_key(state: &mut AppState, key: KeyEvent) -> Result<bool> {
         return session_handle_key(state, id, key);
     }
 
+    if state.line_pick.is_some() && lines::handle_key(state, key) {
+        return Ok(true);
+    }
+
     let max_offset = max_scroll_offset(state);
     match key.code {
+        KeyCode::Enter if hunks::hunks_shown(state) => lines::enter(state),
         KeyCode::Char('j') | KeyCode::Down => {
             scroll(state, true, 1);
         }
@@ -265,6 +296,7 @@ pub fn scroll(state: &mut AppState, scroll_down: bool, amount: u16) {
 pub fn settle_cursor(state: &mut AppState) {
     if hunks::hunks_shown(state) || hunks::log_shown(state) {
         hunks::settle(state);
+        lines::settle(state);
     }
 }
 
@@ -298,11 +330,7 @@ fn with_diff_rows<R>(
         crate::state::DiffRowCountKey {
             text_version: state.diff_text_version,
             viewport_width: width,
-            view_mode: if side_by_side {
-                DiffViewMode::SideBySide
-            } else {
-                DiffViewMode::Unified
-            },
+            view_mode: shown_view_mode(state),
             log_view,
         },
         state.diff_text.len(),
@@ -350,7 +378,7 @@ pub fn rendered_line_count(state: &AppState) -> usize {
     let key = crate::state::DiffRowCountKey {
         text_version: state.diff_text_version,
         viewport_width: state.diff_viewport_width,
-        view_mode: state.diff_view_mode,
+        view_mode: shown_view_mode(state),
         log_view: matches!(state.diff_source, DiffSource::Branch(_)),
     };
     if let Some((cached_key, count)) = state.diff_row_count_cache.get()
@@ -368,8 +396,18 @@ fn count_rendered_lines(state: &AppState) -> usize {
     with_diff_rows(state, state.diff_viewport_width, <[_]>::len)
 }
 
+fn shown_view_mode(state: &AppState) -> DiffViewMode {
+    if side_by_side_diff_enabled(state) {
+        DiffViewMode::SideBySide
+    } else {
+        DiffViewMode::Unified
+    }
+}
+
 fn side_by_side_diff_enabled(state: &AppState) -> bool {
-    state.diff_view_mode == DiffViewMode::SideBySide && diff_view_toggle_available(state)
+    state.diff_view_mode == DiffViewMode::SideBySide
+        && diff_view_toggle_available(state)
+        && state.line_pick.is_none()
 }
 
 fn diff_view_toggle_available(state: &AppState) -> bool {

@@ -26,6 +26,8 @@ pub enum Pane {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MainKeys {
     Diff,
+    /// The diff, while lines of one hunk are being picked.
+    Lines,
     /// A terminal session, which has its own keys and its own way out.
     Session,
     /// GitHub: pull requests, the inbox and repositories to clone.
@@ -84,6 +86,27 @@ impl DiffViewMode {
 pub struct HunkCursor {
     pub side: crate::git::hunk::HunkSide,
     pub index: usize,
+}
+
+/// The hunk whose lines are being picked, the line the cursor is on and the
+/// ones marked, as positions in the hunk's lines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinePick {
+    pub hunk: crate::git::hunk::ShownHunk,
+    pub at: usize,
+    pub marked: std::collections::BTreeSet<usize>,
+}
+
+impl LinePick {
+    /// The lines an action takes: the marked ones, or else the one under the
+    /// cursor.
+    pub fn picked(&self) -> std::collections::BTreeSet<usize> {
+        if self.marked.is_empty() {
+            [self.at].into()
+        } else {
+            self.marked.clone()
+        }
+    }
 }
 
 /// What the diff pane's highlighted rows were built from: the row-count key,
@@ -412,6 +435,8 @@ impl AppState {
             MainKeys::Session
         } else if self.github_view() {
             MainKeys::GitHub
+        } else if self.line_pick.is_some() {
+            MainKeys::Lines
         } else {
             MainKeys::Diff
         }

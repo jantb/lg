@@ -23,6 +23,7 @@ pub const SECTIONS: &[Section] = &[
     panes::LIST_FILTER,
     panes::SESSION,
     panes::DIFF_PANE,
+    panes::PICKING_LINES,
     commit::COMMIT_MODAL,
     commit::STAGE_ALL,
     actions::NEW_WORKTREE,

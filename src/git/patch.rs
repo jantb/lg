@@ -9,8 +9,10 @@ use std::borrow::Cow;
 
 use paths::{header_path, marker_path, quote_path};
 
+mod partial;
 mod paths;
 
+pub use partial::Base;
 pub use paths::diff_git_paths;
 
 /// What one line of a hunk is.
@@ -135,6 +137,21 @@ impl FilePatch {
     /// apply` needs gets them made up from the paths.
     pub fn hunk_patch(&self, index: usize) -> Option<String> {
         let hunk = self.hunks.get(index)?;
+        Some(self.patch_of(hunk))
+    }
+
+    /// Some of the changes of hunk `index`, as a patch to a file that is there
+    /// before and after it: part of what adds or deletes a file does neither.
+    pub fn partial_patch(&self, hunk: &Hunk) -> String {
+        FilePatch {
+            old_path: self.path().to_string(),
+            new_path: self.path().to_string(),
+            ..FilePatch::default()
+        }
+        .patch_of(hunk)
+    }
+
+    fn patch_of(&self, hunk: &Hunk) -> String {
         let mut out = String::new();
         if self.header.is_empty() {
             push_line(
@@ -164,7 +181,7 @@ impl FilePatch {
             push_line(&mut out, &format!("+++ {new}"));
         }
         out.push_str(&hunk.to_patch());
-        Some(out)
+        out
     }
 }
 

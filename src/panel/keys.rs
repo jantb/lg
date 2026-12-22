@@ -82,6 +82,7 @@ pub fn active_section(pane: Pane, keys: MainKeys) -> Option<&'static Section> {
         Pane::Main => match keys {
             MainKeys::Session => "Session",
             MainKeys::Diff => "Diff pane",
+            MainKeys::Lines => "Picking lines",
             MainKeys::GitHub => "GitHub",
         },
     })
@@ -301,6 +302,7 @@ mod tests {
                 "Diff",
                 &[
                     ("space", "stage hunk"),
+                    ("Enter", "pick lines"),
                     ("d", "discard"),
                     ("]/[", "hunk"),
                     ("v", "view"),

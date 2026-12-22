@@ -336,6 +336,12 @@ pub enum PendingAction {
         op: crate::git::hunk::HunkOp,
         hunk: Box<crate::git::hunk::ShownHunk>,
     },
+    /// The same for some of its lines, by their positions in the hunk.
+    ApplyLines {
+        op: crate::git::hunk::HunkOp,
+        hunk: Box<crate::git::hunk::ShownHunk>,
+        lines: std::collections::BTreeSet<usize>,
+    },
     /// Add a commit undoing this one.
     RevertCommit {
         sha: String,

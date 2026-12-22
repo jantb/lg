@@ -11,10 +11,14 @@
 //! Applying one reads the file's diff again, finds the same hunk in it and
 //! applies that, so a file edited since is refused with a reason rather than
 //! patched with a hunk that no longer describes it.
+//!
+//! Some lines of a hunk can be picked and the rest left; see [`apply_lines`].
+
+use std::collections::BTreeSet;
 
 use anyhow::Result;
 
-use super::patch::{self, FilePatch, Hunk};
+use super::patch::{self, Base, FilePatch, Hunk};
 use super::run;
 
 /// Which of the pane's diffs a hunk was read from.
@@ -69,6 +73,14 @@ impl HunkOp {
             (self, side),
             (Self::Stage | Self::Discard, HunkSide::Worktree) | (Self::Unstage, HunkSide::Staged)
         )
+    }
+
+    fn done(self) -> &'static str {
+        match self {
+            Self::Stage => "staged",
+            Self::Unstage => "unstaged",
+            Self::Discard => "discarded",
+        }
     }
 }
 
@@ -144,17 +156,7 @@ fn hunks_of(text: &str, side: HunkSide) -> Vec<ShownHunk> {
 /// Do `op` to `shown`, against the file as it is now. Returns what to tell
 /// the user.
 pub fn apply_hunk(op: HunkOp, shown: &ShownHunk) -> Result<String> {
-    if !op.applies_to(shown.side) {
-        anyhow::bail!(
-            "a {} hunk cannot be {}",
-            shown.side.label(),
-            match op {
-                HunkOp::Stage => "staged",
-                HunkOp::Unstage => "unstaged",
-                HunkOp::Discard => "discarded",
-            }
-        );
-    }
+    ensure_applies(op, shown)?;
     let path = shown.path.as_str();
     if shown.side == HunkSide::Worktree && is_untracked(path)? {
         // An untracked file is one hunk that adds all of it, and git has no
@@ -164,34 +166,98 @@ pub fn apply_hunk(op: HunkOp, shown: &ShownHunk) -> Result<String> {
                 super::stage(path)?;
                 Ok(format!("staged new file {path}"))
             }
-            _ => anyhow::bail!(
-                "{path} is untracked: delete it from the Files pane (d) to throw it away"
-            ),
+            _ => Err(untracked_discard(path)),
         };
     }
-    let current = current_file_patch(shown)?;
-    let index = find_hunk(&current, &shown.hunk).ok_or_else(|| {
-        anyhow::anyhow!(
-            "{path} changed since the diff was read; the hunk is no longer there as shown \u{2014} look again and retry"
-        )
-    })?;
+    let (current, index) = current_hunk(shown)?;
     let patch = current
         .hunk_patch(index)
         .ok_or_else(|| anyhow::anyhow!("hunk {index} of {path} has no patch"))?;
+    run_patch(op, path, &patch)?;
+    let at = shown.hunk.new_start.max(shown.hunk.old_start);
+    Ok(format!("{} hunk at {path}:{at}", op.done()))
+}
+
+/// Do `op` to the lines of `shown` at the positions `picked`, and leave the
+/// rest of the hunk as it is.
+pub fn apply_lines(op: HunkOp, shown: &ShownHunk, picked: &BTreeSet<usize>) -> Result<String> {
+    if shown.hunk.changed_lines().all(|at| picked.contains(&at)) {
+        return apply_hunk(op, shown);
+    }
+    ensure_applies(op, shown)?;
+    let path = shown.path.as_str();
+    let untracked = shown.side == HunkSide::Worktree && is_untracked(path)?;
+    if untracked && op != HunkOp::Stage {
+        return Err(untracked_discard(path));
+    }
+    if untracked {
+        // An empty entry in the index gives the lines something to go into.
+        run(&["--literal-pathspecs", "add", "--intent-to-add", "--", path])?;
+    }
+    let applied = apply_picked(op, shown, picked);
+    if applied.is_err() && untracked {
+        let _ = run(&[
+            "--literal-pathspecs",
+            "rm",
+            "--cached",
+            "--quiet",
+            "--",
+            path,
+        ]);
+    }
+    applied?;
+    let count = picked.len();
+    let lines = if count == 1 { "line" } else { "lines" };
+    Ok(format!("{} {count} {lines} of {path}", op.done()))
+}
+
+fn apply_picked(op: HunkOp, shown: &ShownHunk, picked: &BTreeSet<usize>) -> Result<()> {
+    let base = match op {
+        HunkOp::Stage => Base::Old,
+        HunkOp::Unstage | HunkOp::Discard => Base::New,
+    };
+    let (current, index) = current_hunk(shown)?;
+    let hunk = current.hunks[index].only(picked, base).ok_or_else(|| {
+        anyhow::anyhow!(
+            "those lines cannot be taken on their own: the file has no newline at its end \u{2014} take the whole hunk"
+        )
+    })?;
+    run_patch(op, &shown.path, &current.partial_patch(&hunk))
+}
+
+fn untracked_discard(path: &str) -> anyhow::Error {
+    anyhow::anyhow!("{path} is untracked: delete it from the Files pane (d) to throw it away")
+}
+
+fn ensure_applies(op: HunkOp, shown: &ShownHunk) -> Result<()> {
+    if !op.applies_to(shown.side) {
+        anyhow::bail!("a {} hunk cannot be {}", shown.side.label(), op.done());
+    }
+    Ok(())
+}
+
+/// The file's diff as it is now, and where in it the hunk shown is.
+fn current_hunk(shown: &ShownHunk) -> Result<(FilePatch, usize)> {
+    let current = current_file_patch(shown)?;
+    let index = find_hunk(&current, &shown.hunk).ok_or_else(|| {
+        anyhow::anyhow!(
+            "{} changed since the diff was read; the hunk is no longer there as shown \u{2014} look again and retry",
+            shown.path
+        )
+    })?;
+    Ok((current, index))
+}
+
+fn run_patch(op: HunkOp, path: &str, patch: &str) -> Result<()> {
     let args: &[&str] = match op {
         HunkOp::Stage => &["apply", "--cached", "--whitespace=nowarn", "-"],
         HunkOp::Unstage => &["apply", "--cached", "--reverse", "--whitespace=nowarn", "-"],
         HunkOp::Discard => &["apply", "--reverse", "--whitespace=nowarn", "-"],
     };
-    super::run_with_input(args, &patch).map_err(|err| {
+    super::run_with_input(args, patch).map_err(|err| {
         anyhow::anyhow!("the hunk in {path} no longer applies (the file changed since): {err}")
     })?;
-    let at = shown.hunk.new_start.max(shown.hunk.old_start);
-    Ok(match op {
-        HunkOp::Stage => format!("staged hunk at {path}:{at}"),
-        HunkOp::Unstage => format!("unstaged hunk at {path}:{at}"),
-        HunkOp::Discard => format!("discarded hunk at {path}:{at}"),
-    })
+    Ok(())
 }
 
 fn is_untracked(path: &str) -> Result<bool> {
