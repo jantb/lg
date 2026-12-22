@@ -473,12 +473,15 @@ fn finish_conflict(followup: Followup<'_>) -> Result<String> {
 
     let mut out;
     if git_path_exists("rebase-merge")? || git_path_exists("rebase-apply")? {
-        if rebase_stopped_on_a_pick()? {
-            commit_with_message_of("REBASE_HEAD")?;
+        // With edits left unstaged git refuses to go on, and a commit made
+        // before it does would be followed by another for the same step.
+        if rebase_stopped_on_a_pick()? && !has_unstaged_changes()? {
+            // A rebase does not ask the hooks about a commit it only moves.
+            commit_with_message_of("REBASE_HEAD", &["--no-verify"])?;
         }
         out = run_combined(&["rebase", "--continue"])?;
     } else if git_path_exists("CHERRY_PICK_HEAD")? {
-        let committed = commit_with_message_of("CHERRY_PICK_HEAD")?;
+        let committed = commit_with_message_of("CHERRY_PICK_HEAD", &[])?;
         out = match committed {
             // Without more commits to pick that was all of it.
             Some(done) if !git_path_exists("sequencer")? => done,
@@ -535,7 +538,7 @@ fn finish_conflict(followup: Followup<'_>) -> Result<String> {
 /// Commit what is staged as the commit `head`, when its message has lines git
 /// would take for comments: going on with a rebase or a cherry-pick drops
 /// those, and a subject like `#12 fix` with them.
-fn commit_with_message_of(head: &str) -> Result<Option<String>> {
+fn commit_with_message_of(head: &str, flags: &[&str]) -> Result<Option<String>> {
     let message = run(&["log", "-1", "--format=%B", head])?;
     let has_comment = String::from_utf8_lossy(&message.stdout)
         .lines()
@@ -543,9 +546,16 @@ fn commit_with_message_of(head: &str) -> Result<Option<String>> {
     if !has_comment || !crate::git::has_staged_changes()? {
         return Ok(None);
     }
-    // The commit went through the hooks when it was made, and git does not
-    // ask them again when it goes on by itself.
-    run_combined(&["commit", "--no-verify", "-C", head]).map(Some)
+    let mut args = vec!["commit", "--cleanup=verbatim", "-C", head];
+    args.extend_from_slice(flags);
+    run_combined(&args).map(Some)
+}
+
+/// Whether a tracked file differs from what is staged, submodules aside, as
+/// git asks before it goes on with a rebase.
+fn has_unstaged_changes() -> Result<bool> {
+    let out = run(&["diff", "--name-only", "--ignore-submodules"])?;
+    Ok(!out.stdout.is_empty())
 }
 
 /// Whether the rebase in progress stopped on a commit it only moves. One it

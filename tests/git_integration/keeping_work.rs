@@ -942,3 +942,66 @@ fn a_deleted_file_about_conflicts_can_be_settled_either_way() {
         assert_eq!(at.join("notes.txt").exists(), kept);
     }
 }
+
+/// Main and `topic`, whose last commit is "#12 fix", in conflict.
+fn hash_subject_in_conflict() -> TempDir {
+    let dir = repo();
+    let at = dir.path();
+    commit(at, "other.txt", "one\n");
+    git_ok(at, &["checkout", "-b", "topic"]);
+    write(at, "notes.txt", "topic\n");
+    git_ok(at, &["commit", "-am", "#12 fix"]);
+    git_ok(at, &["checkout", "main"]);
+    commit(at, "notes.txt", "main\n");
+    dir
+}
+
+#[test]
+fn a_rebase_that_cannot_go_on_yet_makes_one_commit_of_the_step() {
+    let dir = hash_subject_in_conflict();
+    let at = dir.path();
+    git_ok(at, &["checkout", "topic"]);
+    assert!(!git(at, &["rebase", "main"]).status.success());
+    write(at, "notes.txt", "both\n");
+    write(at, "other.txt", "edited as well\n");
+    assert!(finish(at).is_err(), "an edit is not staged");
+    git_ok(at, &["add", "other.txt"]);
+    finish(at).unwrap();
+    assert_eq!(
+        stdout_of(at, &["log", "--format=%s", "main..HEAD"]),
+        "#12 fix\n"
+    );
+    assert_eq!(read(at, "other.txt"), "edited as well\n");
+    assert_eq!(stdout_of(at, &["status", "--porcelain"]), "");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cherry_pick_asks_the_pre_commit_hook_whatever_its_subject() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = hash_subject_in_conflict();
+    let at = dir.path();
+    let hook = at.join(".git/hooks/pre-commit");
+    write(at, ".git/hooks/pre-commit", "#!/bin/sh\nexit 1\n");
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(!git(at, &["cherry-pick", "topic"]).status.success());
+    write(at, "notes.txt", "both\n");
+    let head = stdout_of(at, &["rev-parse", "HEAD"]);
+    assert!(finish(at).is_err());
+    assert_eq!(stdout_of(at, &["rev-parse", "HEAD"]), head);
+
+    fs::remove_file(hook).unwrap();
+    finish(at).unwrap();
+    assert_eq!(stdout_of(at, &["log", "-1", "--format=%s"]), "#12 fix\n");
+}
+
+#[test]
+fn a_hash_subject_survives_a_configured_message_cleanup() {
+    let dir = hash_subject_in_conflict();
+    let at = dir.path();
+    git_ok(at, &["config", "commit.cleanup", "strip"]);
+    assert!(!git(at, &["cherry-pick", "topic"]).status.success());
+    write(at, "notes.txt", "both\n");
+    finish(at).unwrap();
+    assert_eq!(stdout_of(at, &["log", "-1", "--format=%s"]), "#12 fix\n");
+}
