@@ -1005,3 +1005,100 @@ fn a_hash_subject_survives_a_configured_message_cleanup() {
     finish(at).unwrap();
     assert_eq!(stdout_of(at, &["log", "-1", "--format=%s"]), "#12 fix\n");
 }
+
+fn rebase_with_step(at: &Path, step: &str) -> bool {
+    let editor = format!("sed -i.bak '1s/^pick/{step}/'");
+    let sequence = format!("sequence.editor={editor}");
+    git(at, &["-c", &sequence, "rebase", "-i", "main"])
+        .status
+        .success()
+}
+
+#[test]
+fn a_hash_subject_survives_a_conflict_on_a_reword_or_edit_step() {
+    for step in ["reword", "edit"] {
+        let dir = hash_subject_in_conflict();
+        let at = dir.path();
+        git_ok(at, &["checkout", "topic"]);
+        assert!(!rebase_with_step(at, step));
+        write(at, "notes.txt", "both\n");
+        finish(at).unwrap();
+        assert_eq!(
+            stdout_of(at, &["log", "--format=%s", "main..HEAD"]),
+            "#12 fix\n",
+            "{step}"
+        );
+        assert_eq!(head_branch(at), "topic");
+    }
+}
+
+#[test]
+fn what_is_staged_at_an_edit_step_goes_into_the_commit_being_edited() {
+    let dir = hash_subject_in_conflict();
+    let at = dir.path();
+    git_ok(at, &["checkout", "-B", "topic", "main"]);
+    write(at, "new", "new\n");
+    git_ok(at, &["add", "-A"]);
+    git_ok(at, &["commit", "-m", "#13 new"]);
+    rebase_with_step(at, "edit");
+    write(at, "new", "edited\n");
+    git_ok(at, &["add", "-A"]);
+    finish(at).unwrap();
+    assert_eq!(
+        stdout_of(at, &["log", "--format=%s", "main..HEAD"]),
+        "#13 new\n"
+    );
+    assert_eq!(stdout_of(at, &["show", "HEAD:new"]), "edited\n");
+}
+
+#[cfg(unix)]
+fn hook(at: &Path, name: &str, script: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let file = format!(".git/hooks/{name}");
+    write(at, &file, format!("#!/bin/sh\n{script}\n"));
+    fs::set_permissions(at.join(file), fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cherry_pick_whose_hook_stages_a_file_is_reported_as_done() {
+    let dir = conflicted(b"ours\n", b"theirs\n");
+    let at = dir.path();
+    git_ok(at, &["merge", "--abort"]);
+    hook(at, "pre-commit", "echo made > made && git add made");
+    assert!(!git(at, &["cherry-pick", "other"]).status.success());
+    write(at, "notes.txt", "both\n");
+    finish(at).unwrap();
+    assert_eq!(stdout_of(at, &["log", "-1", "--format=%s"]), "theirs\n");
+    assert_eq!(stdout_of(at, &["show", "HEAD:made"]), "made\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn what_a_message_hook_adds_stays_out_of_a_hash_subject() {
+    let dir = hash_subject_in_conflict();
+    let at = dir.path();
+    hook(at, "commit-msg", "echo 'Change-Id: 1' >> \"$1\"");
+    assert!(!git(at, &["cherry-pick", "topic"]).status.success());
+    write(at, "notes.txt", "both\n");
+    finish(at).unwrap();
+    assert_eq!(stdout_of(at, &["log", "-1", "--format=%s"]), "#12 fix\n");
+    assert_eq!(
+        stdout_of(at, &["log", "-1", "--format=%b"]).trim(),
+        "Change-Id: 1"
+    );
+}
+
+#[test]
+fn a_hash_subject_keeps_the_note_of_where_it_was_picked_from() {
+    let dir = hash_subject_in_conflict();
+    let at = dir.path();
+    assert!(!git(at, &["cherry-pick", "-x", "topic"]).status.success());
+    write(at, "notes.txt", "both\n");
+    finish(at).unwrap();
+    let message = stdout_of(at, &["log", "-1", "--format=%B"]);
+    let picked = stdout_of(at, &["rev-parse", "topic"]);
+    assert!(message.starts_with("#12 fix\n\n"), "{message}");
+    assert!(message.contains(picked.trim()), "{message}");
+    assert!(!message.contains("Conflicts"), "{message}");
+}

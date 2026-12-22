@@ -1,7 +1,7 @@
 //! A flow that stopped on a conflict: what is unresolved, and how to get out.
 
 use anyhow::{Context, Result};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::super::{head_branch, parse_porcelain_xy, run, run_combined, run_in_dir, stage};
 use super::*;
@@ -81,14 +81,7 @@ fn rebase_dir() -> Option<&'static str> {
 /// the branch was at when it began.
 pub(super) fn operation_in_progress() -> Option<String> {
     if let Some(dir) = rebase_dir() {
-        let file = run(&[
-            "rev-parse",
-            "--path-format=absolute",
-            "--git-path",
-            &format!("{dir}/orig-head"),
-        ])
-        .ok()?;
-        let file = String::from_utf8_lossy(&file.stdout).trim().to_string();
+        let file = git_path(&format!("{dir}/orig-head")).ok()?;
         return Some(std::fs::read_to_string(file).ok()?.trim().to_string());
     }
     crate::git::full_sha(their_head()?).ok()
@@ -473,20 +466,10 @@ fn finish_conflict(followup: Followup<'_>) -> Result<String> {
 
     let mut out;
     if git_path_exists("rebase-merge")? || git_path_exists("rebase-apply")? {
-        // With edits left unstaged git refuses to go on, and a commit made
-        // before it does would be followed by another for the same step.
-        if rebase_stopped_on_a_pick()? && !has_unstaged_changes()? {
-            // A rebase does not ask the hooks about a commit it only moves.
-            commit_with_message_of("REBASE_HEAD", &["--no-verify"])?;
-        }
+        commit_rebase_step_with_comment_lines()?;
         out = run_combined(&["rebase", "--continue"])?;
     } else if git_path_exists("CHERRY_PICK_HEAD")? {
-        let committed = commit_with_message_of("CHERRY_PICK_HEAD", &[])?;
-        out = match committed {
-            // Without more commits to pick that was all of it.
-            Some(done) if !git_path_exists("sequencer")? => done,
-            _ => run_combined(&["cherry-pick", "--continue"])?,
-        };
+        out = finish_cherry_pick()?;
     } else if git_path_exists("REVERT_HEAD")? {
         out = run_combined(&["revert", "--continue"])?;
     } else if git_path_exists("MERGE_HEAD")? {
@@ -535,20 +518,89 @@ fn finish_conflict(followup: Followup<'_>) -> Result<String> {
     Ok(out)
 }
 
-/// Commit what is staged as the commit `head`, when its message has lines git
-/// would take for comments: going on with a rebase or a cherry-pick drops
-/// those, and a subject like `#12 fix` with them.
-fn commit_with_message_of(head: &str, flags: &[&str]) -> Result<Option<String>> {
-    let message = run(&["log", "-1", "--format=%B", head])?;
-    let has_comment = String::from_utf8_lossy(&message.stdout)
-        .lines()
-        .any(|line| line.starts_with('#'));
-    if !has_comment || !crate::git::has_staged_changes()? {
-        return Ok(None);
+/// Whether the message of `head` has lines git would take for comments: going
+/// on with a rebase or a cherry-pick drops those, and a subject like `#12 fix`
+/// with them.
+fn message_has_comment_lines(head: &str) -> Result<bool> {
+    Ok(message_of(head)?.lines().any(|line| line.starts_with('#')))
+}
+
+fn message_of(head: &str) -> Result<String> {
+    let out = run(&["log", "-1", "--format=%B", head])?;
+    Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_string())
+}
+
+/// The message git has ready for a cherry-pick, `-x` line included, without the
+/// list of conflicts it puts below. `None` when it cannot be told apart.
+fn cherry_pick_message(prepared: &str) -> Option<String> {
+    let is_cut_off = prepared.lines().any(|line| line.contains(" >8 "));
+    let message = match prepared.rfind("\n# Conflicts:\n") {
+        Some(at) => &prepared[..at],
+        None => prepared,
     }
-    let mut args = vec!["commit", "--cleanup=verbatim", "-C", head];
-    args.extend_from_slice(flags);
-    run_combined(&args).map(Some)
+    .trim_end_matches(|c: char| c.is_whitespace() || c == '\u{1}');
+    (!is_cut_off && !message.is_empty()).then(|| message.to_string())
+}
+
+/// Commit what is staged for the rebase step in progress, when its message has
+/// lines git would drop on going on.
+fn commit_rebase_step_with_comment_lines() -> Result<()> {
+    // With edits left unstaged git refuses to go on, and a commit made before
+    // it does would be followed by another for the same step.
+    if has_unstaged_changes()? || !crate::git::has_staged_changes()? {
+        return Ok(());
+    }
+    // A rebase does not ask the hooks about a commit it only moves.
+    let commit = ["commit", "--no-verify", "--cleanup=verbatim"];
+    let amended = std::fs::read_to_string(git_path("rebase-merge/amend")?).ok();
+    if let Some(amended) = amended {
+        // Stopped to edit a commit already made, which takes in what is staged.
+        if crate::git::full_sha("HEAD")? == amended.trim() && message_has_comment_lines("HEAD")? {
+            run(&[&commit[..], &["--amend", "-C", "HEAD"]].concat())?;
+        }
+    } else if rebase_stopped_on_a_commit_of_its_own()? && message_has_comment_lines("REBASE_HEAD")?
+    {
+        run(&[&commit[..], &["-C", "REBASE_HEAD"]].concat())?;
+    }
+    Ok(())
+}
+
+/// Where git keeps `name` for this checkout.
+fn git_path(name: &str) -> Result<PathBuf> {
+    let out = run(&["rev-parse", "--path-format=absolute", "--git-path", name])?;
+    Ok(PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
+}
+
+fn finish_cherry_pick() -> Result<String> {
+    const COMMENT: char = '\u{1}';
+
+    if message_has_comment_lines("CHERRY_PICK_HEAD")? && crate::git::has_staged_changes()? {
+        // Comments start with a character no message has, for this one commit.
+        // The empty one at the end, which git takes away again, keeps what a
+        // commit-msg hook adds from running into the subject.
+        let file = git_path("MERGE_MSG")?;
+        let message = cherry_pick_message(&std::fs::read_to_string(&file).unwrap_or_default())
+            .map_or_else(|| message_of("CHERRY_PICK_HEAD"), Ok)?;
+        std::fs::write(&file, format!("{message}\n\n{COMMENT}\n"))?;
+        let comment = format!("core.commentChar={COMMENT}");
+        let done = run(&["-c", &comment, "commit", "--no-edit", "--cleanup=strip"])?;
+        if !git_path_exists("sequencer")? {
+            return Ok(String::from_utf8_lossy(&done.stdout).into_owned());
+        }
+    }
+    let before = crate::git::full_sha("HEAD")?;
+    run_combined(&["cherry-pick", "--continue"]).or_else(|err| {
+        // Git also fails when a hook staged something while it committed, with
+        // the commit made and nothing left to pick.
+        let is_over = !merge_or_rebase_in_progress()
+            && !git_path_exists("sequencer")?
+            && crate::git::full_sha("HEAD")? != before;
+        if is_over {
+            Ok("cherry-picked".to_string())
+        } else {
+            Err(err)
+        }
+    })
 }
 
 /// Whether a tracked file differs from what is staged, submodules aside, as
@@ -558,19 +610,17 @@ fn has_unstaged_changes() -> Result<bool> {
     Ok(!out.stdout.is_empty())
 }
 
-/// Whether the rebase in progress stopped on a commit it only moves. One it
-/// folds into another or rewords gets a message of its own.
-fn rebase_stopped_on_a_pick() -> Result<bool> {
-    let done = run(&[
-        "rev-parse",
-        "--path-format=absolute",
-        "--git-path",
-        "rebase-merge/done",
-    ])?;
-    let done = String::from_utf8_lossy(&done.stdout).trim().to_string();
+/// Whether the rebase in progress stopped on a commit that stays one of its
+/// own, with its own message. One folded into another gets theirs.
+fn rebase_stopped_on_a_commit_of_its_own() -> Result<bool> {
+    let done = git_path("rebase-merge/done")?;
     let steps = std::fs::read_to_string(done).unwrap_or_default();
     let last = steps.lines().rfind(|line| !line.trim().is_empty());
-    Ok(last.is_some_and(|step| step.starts_with("pick ") || step.starts_with("p ")))
+    let step = last.and_then(|step| step.split_whitespace().next());
+    Ok(matches!(
+        step,
+        Some("pick" | "p" | "reword" | "r" | "edit" | "e")
+    ))
 }
 
 /// Merge `origin/<merge_branch>` into `push_branch`, when the flow got no
