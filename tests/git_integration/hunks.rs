@@ -330,3 +330,92 @@ fn a_missing_last_newline_never_corrupts_what_is_staged() {
     .unwrap();
     assert_eq!(index_text(dir.path(), "end.txt"), "A\nlast");
 }
+
+/// Eight blocks that read the same, with lines added at the top so that every
+/// hunk below has another number on each side.
+fn repeating_blocks() -> (TempDir, Vec<String>) {
+    let dir = init_repo();
+    let lines: Vec<String> = (0..8)
+        .flat_map(|_| (1..=9).map(|n| format!("row {n}")))
+        .collect();
+    fs::write(dir.path().join("rows.txt"), lines.join("\n") + "\n").unwrap();
+    commit_all(dir.path(), "rows");
+    (dir, lines)
+}
+
+fn with_top(lines: &[String]) -> String {
+    let top = (0..18).map(|n| format!("top {n}"));
+    top.chain(lines.iter().cloned())
+        .map(|line| line + "\n")
+        .collect()
+}
+
+#[test]
+fn a_hunk_lands_where_it_is_shown_among_identical_blocks() {
+    use lg::git::hunk::{HunkOp, HunkSide, apply_hunk, apply_lines};
+    let (dir, original) = repeating_blocks();
+    let dir = dir.path();
+    let mut edited = original.clone();
+    edited.splice(33..33, ["X".to_string(), "Y".to_string()]);
+    fs::write(dir.join("rows.txt"), with_top(&edited)).unwrap();
+    let hunk = |side| {
+        side_hunks(&pane_hunks(dir, "rows.txt"), side)
+            .into_iter()
+            .find(|shown| shown.hunk.lines.iter().any(|line| line.text == "X"))
+            .expect("the hunk with X")
+    };
+    let index_with = |added: &[&str]| {
+        let mut lines = original.clone();
+        lines.splice(33..33, added.iter().map(|line| line.to_string()));
+        lines.join("\n") + "\n"
+    };
+    let apply = |op, side, only: Option<&str>| {
+        let shown = hunk(side);
+        lg::git::with_repo(dir, || match only {
+            Some(text) => apply_lines(op, &shown, &lines_reading(&shown, &[&format!("+{text}")])),
+            None => apply_hunk(op, &shown),
+        })
+        .unwrap();
+    };
+
+    apply(HunkOp::Stage, HunkSide::Worktree, Some("X"));
+    assert_eq!(index_text(dir, "rows.txt"), index_with(&["X"]));
+    git_ok(dir, &["reset", "-q"]);
+    apply(HunkOp::Stage, HunkSide::Worktree, None);
+    assert_eq!(index_text(dir, "rows.txt"), index_with(&["X", "Y"]));
+
+    stage_in(dir, "rows.txt");
+    apply(HunkOp::Unstage, HunkSide::Staged, None);
+    assert_eq!(index_text(dir, "rows.txt"), with_top(&original));
+
+    git_ok(dir, &["reset", "-q"]);
+    apply(HunkOp::Discard, HunkSide::Worktree, None);
+    let file = fs::read_to_string(dir.join("rows.txt")).unwrap();
+    assert_eq!(file, with_top(&original));
+}
+
+#[test]
+fn text_that_is_not_utf8_is_never_rewritten() {
+    use lg::git::hunk::{HunkOp, HunkSide, apply_hunk};
+    let dir = init_repo();
+    let dir = dir.path();
+    let rows: String = (0..30).map(|n| format!("row {n}\n")).collect();
+    fs::write(dir.join("menu.txt"), &rows).unwrap();
+    commit_all(dir, "menu");
+    let mut edited = b"plain\n".to_vec();
+    edited.extend(rows.as_bytes());
+    edited.extend(b"caf\xe9\n");
+    fs::write(dir.join("menu.txt"), &edited).unwrap();
+
+    let hunks = side_hunks(&pane_hunks(dir, "menu.txt"), HunkSide::Worktree);
+    let latin = hunks.last().unwrap();
+    for op in [HunkOp::Stage, HunkOp::Discard] {
+        assert!(lg::git::with_repo(dir, || apply_hunk(op, latin)).is_err());
+    }
+    assert_eq!(index_text(dir, "menu.txt"), rows);
+    assert_eq!(fs::read(dir.join("menu.txt")).unwrap(), edited);
+
+    // A hunk of the same file that is plain text is still fine.
+    lg::git::with_repo(dir, || apply_hunk(HunkOp::Stage, &hunks[0])).unwrap();
+    assert_eq!(index_text(dir, "menu.txt"), format!("plain\n{rows}"));
+}

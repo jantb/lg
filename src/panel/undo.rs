@@ -123,7 +123,7 @@ fn confirm(state: &mut AppState, files: UndoFiles) {
     let short = point.sha.get(..7).unwrap_or(&point.sha);
     let mut detail = match files {
         UndoFiles::GoBack => {
-            "The files go back too. Edits that are not committed stay, and git refuses if one is in the way.".to_string()
+            "The files go back too. Edits that are not staged stay, and it is refused if one is in the way or anything is staged.".to_string()
         }
         UndoFiles::Stay => {
             "The files stay as they are, with the difference staged.".to_string()

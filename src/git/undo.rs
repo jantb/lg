@@ -87,6 +87,11 @@ pub fn go_back(head: &str, sha: &str, files: UndoFiles) -> Result<String> {
     if super::full_sha("HEAD")? != head {
         anyhow::bail!("the branch has moved since the list was read; look again and retry");
     }
+    if files == UndoFiles::GoBack && super::has_staged_changes()? {
+        anyhow::bail!(
+            "commit or unstage what is staged first, or use s in the undo list, which keeps it"
+        );
+    }
     match files {
         UndoFiles::GoBack => reset_keeping_edits(sha, "undo").map_err(|err| {
             anyhow::anyhow!(
@@ -99,9 +104,60 @@ pub fn go_back(head: &str, sha: &str, files: UndoFiles) -> Result<String> {
 }
 
 /// Move the branch and the files to `sha`, keeping uncommitted edits; git
-/// refuses, with nothing changed, when it cannot.
+/// refuses, with nothing changed, when it cannot. What is staged does not
+/// survive it, so callers refuse that first.
 pub(super) fn reset_keeping_edits(sha: &str, what: &str) -> Result<()> {
+    if let Some(path) = untracked_in_the_way(sha)? {
+        anyhow::bail!("{path} is not tracked now and would be overwritten; move it away first");
+    }
     reset("--keep", sha, what)
+}
+
+/// A file git does not track that going to `sha` would write over. Git itself
+/// only looks out for those that are not ignored.
+fn untracked_in_the_way(sha: &str) -> Result<Option<String>> {
+    let root = super::repo_root()?;
+    let root = std::path::Path::new(&root);
+    let out = run(&[
+        "diff",
+        "--name-only",
+        "--no-renames",
+        "--diff-filter=A",
+        "-z",
+        "HEAD",
+        sha,
+    ])?;
+    for path in out.stdout.split(|byte| *byte == 0) {
+        let path = String::from_utf8_lossy(path);
+        // The file itself, or one standing where a folder on the way to it goes.
+        let taken = std::path::Path::new(&*path)
+            .ancestors()
+            .filter(|at| !at.as_os_str().is_empty())
+            .find(|at| {
+                std::fs::symlink_metadata(root.join(at))
+                    .is_ok_and(|found| at.as_os_str() == &*path || !found.is_dir())
+            });
+        let Some(taken) = taken.and_then(|at| at.to_str()) else {
+            continue;
+        };
+        let pathspec = format!(":(top,literal){taken}");
+        let untracked = run(&["ls-files", "--others", "-z", "--", &pathspec])?;
+        if !untracked.stdout.is_empty() && !is_the_same(root, taken, sha) {
+            return Ok(Some(taken.to_string()));
+        }
+    }
+    Ok(None)
+}
+
+/// Whether the file at `path` already is what `sha` has there.
+fn is_the_same(root: &std::path::Path, path: &str, sha: &str) -> bool {
+    let file = root.join(path);
+    if !std::fs::symlink_metadata(&file).is_ok_and(|found| found.is_file()) {
+        return false;
+    }
+    let read = |args: &[&str]| run(args).map(|out| out.stdout).ok();
+    let there = read(&["hash-object", "--", &file.to_string_lossy()]);
+    there.is_some() && there == read(&["rev-parse", &format!("{sha}:{path}")])
 }
 
 fn reset(mode: &str, sha: &str, what: &str) -> Result<()> {

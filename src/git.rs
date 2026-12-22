@@ -347,6 +347,16 @@ pub(crate) fn run_with_input(args: &[&str], input: &str) -> Result<Output> {
     checked_output(out, &label)
 }
 
+/// Whether the index holds anything the last commit does not.
+pub(crate) fn has_staged_changes() -> Result<bool> {
+    let args = ["diff", "--cached", "--quiet"];
+    let out = git_command(&args).output()?;
+    if out.status.code() == Some(1) {
+        return Ok(true);
+    }
+    checked_output(out, "git diff --cached").map(|_| false)
+}
+
 fn run_in_dir(dir: &Path, args: &[&str]) -> Result<Output> {
     let (out, label) = execute(Some(dir), args)?;
     checked_output(out, &label)

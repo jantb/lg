@@ -133,22 +133,22 @@ impl FilePatch {
     }
 
     /// Hunk `index` of this file alone, with the file's header, as a patch
-    /// that applies by itself. A header that lacks the `---`/`+++` lines `git
+    /// that applies by itself to its `base` side. A header that lacks the `---`/`+++` lines `git
     /// apply` needs gets them made up from the paths.
-    pub fn hunk_patch(&self, index: usize) -> Option<String> {
+    pub fn hunk_patch(&self, index: usize, base: Base) -> Option<String> {
         let hunk = self.hunks.get(index)?;
-        Some(self.patch_of(hunk))
+        Some(self.patch_of(&hunk.placed_on(base)))
     }
 
-    /// Some of the changes of hunk `index`, as a patch to a file that is there
-    /// before and after it: part of what adds or deletes a file does neither.
-    pub fn partial_patch(&self, hunk: &Hunk) -> String {
+    /// `hunk`, some of the changes of one of this file's, as a patch to the
+    /// `base` side of a file that is there before and after it: part of what adds or deletes a file does neither.
+    pub fn partial_patch(&self, hunk: &Hunk, base: Base) -> String {
         FilePatch {
             old_path: self.path().to_string(),
             new_path: self.path().to_string(),
             ..FilePatch::default()
         }
-        .patch_of(hunk)
+        .patch_of(&hunk.placed_on(base))
     }
 
     fn patch_of(&self, hunk: &Hunk) -> String {

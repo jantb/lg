@@ -258,7 +258,7 @@ index 1..2 100644
 ";
     let files = parse_patch(diff);
     assert_eq!(
-        files[0].hunk_patch(1).unwrap(),
+        files[0].hunk_patch(1, Base::Old).unwrap(),
         "\
 diff --git a/a.txt b/a.txt
 index 1..2 100644
@@ -271,7 +271,7 @@ index 1..2 100644
 \\ No newline at end of file
 "
     );
-    assert!(files[0].hunk_patch(2).is_none());
+    assert!(files[0].hunk_patch(2, Base::Old).is_none());
 }
 
 #[test]
@@ -280,7 +280,7 @@ fn a_hunk_patch_reparses_to_the_same_hunk_and_keeps_crlf_lines() {
         "diff --git a/w.txt b/w.txt\n--- a/w.txt\n+++ b/w.txt\n@@ -1,2 +1,2 @@\n-a\r\n+b\r\n c\r\n";
     let file = &parse_patch(diff)[0];
     assert_eq!(file.hunks[0].lines[0].text, "a\r");
-    let again = parse_patch(&file.hunk_patch(0).unwrap());
+    let again = parse_patch(&file.hunk_patch(0, Base::Old).unwrap());
     assert_eq!(again[0].hunks, file.hunks);
     assert_eq!(again[0].path(), "w.txt");
 }
@@ -294,7 +294,7 @@ fn a_hunk_without_a_file_header_gets_one_made_up() {
         hunks: parse_patch("@@ -0,0 +1 @@\n+hi\n").remove(0).hunks,
         ..FilePatch::default()
     };
-    let patch = file.hunk_patch(0).unwrap();
+    let patch = file.hunk_patch(0, Base::Old).unwrap();
     assert_eq!(
         patch,
         "diff --git a/new file.txt b/new file.txt\n--- /dev/null\n+++ b/new file.txt\n@@ -0,0 +1 @@\n+hi\n"
@@ -312,7 +312,7 @@ fn a_made_up_header_quotes_a_path_git_would_quote() {
         hunks: parse_patch("@@ -1 +1 @@\n-a\n+b\n").remove(0).hunks,
         ..FilePatch::default()
     };
-    let reparsed = &parse_patch(&file.hunk_patch(0).unwrap())[0];
+    let reparsed = &parse_patch(&file.hunk_patch(0, Base::Old).unwrap())[0];
     assert_eq!(reparsed.old_path, "say \"hi\".txt");
     assert_eq!(reparsed.new_path, "say \"hi\".txt");
 }
@@ -389,7 +389,7 @@ fn a_single_hunk_patch_applies_to_the_index_on_its_own() {
     assert_eq!(files[0].hunks.len(), 2);
     git(
         &["apply", "--cached", "-"],
-        Some(&files[0].hunk_patch(1).unwrap()),
+        Some(&files[0].hunk_patch(1, Base::Old).unwrap()),
     );
 
     let staged = git(&["diff", "--cached"], None);

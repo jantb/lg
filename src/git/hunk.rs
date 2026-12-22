@@ -171,7 +171,7 @@ pub fn apply_hunk(op: HunkOp, shown: &ShownHunk) -> Result<String> {
     }
     let (current, index) = current_hunk(shown)?;
     let patch = current
-        .hunk_patch(index)
+        .hunk_patch(index, op.base())
         .ok_or_else(|| anyhow::anyhow!("hunk {index} of {path} has no patch"))?;
     run_patch(op, path, &patch)?;
     let at = shown.hunk.new_start.max(shown.hunk.old_start);
@@ -212,17 +212,23 @@ pub fn apply_lines(op: HunkOp, shown: &ShownHunk, picked: &BTreeSet<usize>) -> R
 }
 
 fn apply_picked(op: HunkOp, shown: &ShownHunk, picked: &BTreeSet<usize>) -> Result<()> {
-    let base = match op {
-        HunkOp::Stage => Base::Old,
-        HunkOp::Unstage | HunkOp::Discard => Base::New,
-    };
     let (current, index) = current_hunk(shown)?;
-    let hunk = current.hunks[index].only(picked, base).ok_or_else(|| {
+    let hunk = current.hunks[index].only(picked, op.base()).ok_or_else(|| {
         anyhow::anyhow!(
             "those lines cannot be taken on their own: the file has no newline at its end \u{2014} take the whole hunk"
         )
     })?;
-    run_patch(op, &shown.path, &current.partial_patch(&hunk))
+    run_patch(op, &shown.path, &current.partial_patch(&hunk, op.base()))
+}
+
+impl HunkOp {
+    /// The side of the hunk the file is on, which its patch is applied to.
+    fn base(self) -> Base {
+        match self {
+            Self::Stage => Base::Old,
+            Self::Unstage | Self::Discard => Base::New,
+        }
+    }
 }
 
 fn untracked_discard(path: &str) -> anyhow::Error {
@@ -238,13 +244,22 @@ fn ensure_applies(op: HunkOp, shown: &ShownHunk) -> Result<()> {
 
 /// The file's diff as it is now, and where in it the hunk shown is.
 fn current_hunk(shown: &ShownHunk) -> Result<(FilePatch, usize)> {
-    let current = current_file_patch(shown)?;
+    let (current, is_text) = current_file_patch(shown)?;
     let index = find_hunk(&current, &shown.hunk).ok_or_else(|| {
         anyhow::anyhow!(
             "{} changed since the diff was read; the hunk is no longer there as shown \u{2014} look again and retry",
             shown.path
         )
     })?;
+    // What stands in for bytes that are not UTF-8 would be written to the file
+    // in their place.
+    let replaced = |line: &patch::PatchLine| line.text.contains(char::REPLACEMENT_CHARACTER);
+    if !is_text && current.hunks[index].lines.iter().any(replaced) {
+        anyhow::bail!(
+            "this hunk of {} is not in UTF-8, so it cannot be taken on its own \u{2014} stage the whole file from the Files pane",
+            shown.path
+        );
+    }
     Ok((current, index))
 }
 
@@ -278,8 +293,8 @@ fn is_untracked(path: &str) -> Result<bool> {
 
 /// The file's diff on the hunk's side as git reads it now, written with the
 /// plain `a/` and `b/` prefixes `git apply` expects whatever the user's diff
-/// settings are.
-fn current_file_patch(shown: &ShownHunk) -> Result<FilePatch> {
+/// settings are, and whether all of it could be read as UTF-8.
+fn current_file_patch(shown: &ShownHunk) -> Result<(FilePatch, bool)> {
     let mut args = super::diff::PLAIN_DIFF.to_vec();
     if shown.side == HunkSide::Staged {
         args.push("--cached");
@@ -291,9 +306,11 @@ fn current_file_patch(shown: &ShownHunk) -> Result<FilePatch> {
     }
     let out = run(&args)?;
     let text = String::from_utf8_lossy(&out.stdout);
+    let is_text = std::str::from_utf8(&out.stdout).is_ok();
     patch::parse_patch(&text)
         .into_iter()
         .find(|file| file.path() == shown.path)
+        .map(|file| (file, is_text))
         .ok_or_else(|| {
             anyhow::anyhow!(
                 "{} has no {} changes any more",

@@ -92,7 +92,7 @@ pub fn move_commit(sha: &str, way: Move) -> Result<String> {
 /// Take `sha` out of the branch, and its change out of the files.
 pub fn drop_commit(sha: &str) -> Result<String> {
     let history = History::from(sha, Reach::Commit)?;
-    if run(&["diff", "--cached", "--quiet"]).is_err() {
+    if super::has_staged_changes()? {
         anyhow::bail!("commit or unstage what is staged before dropping a commit");
     }
     let base = history

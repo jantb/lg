@@ -74,6 +74,37 @@ impl Hunk {
         (hunk.changed_lines().next().is_some() && hunk.newlines_make_sense()).then_some(hunk)
     }
 
+    /// This hunk numbered to be applied on its own to its `base` side. Both
+    /// sides start where that one does: git looks for the place from the start
+    /// of the side the patch makes, which is off by whatever the file's other
+    /// hunks add, and would settle for an identical block it finds there.
+    pub fn placed_on(&self, base: Base) -> Hunk {
+        // An empty side is numbered by the line before it.
+        let beside = |start: usize, len: usize, other_len: usize| {
+            if len == 0 {
+                start + 1
+            } else if other_len == 0 {
+                start.saturating_sub(1)
+            } else {
+                start
+            }
+        };
+        let (old_len, new_len) = (self.old_len, self.new_len);
+        let (old_start, new_start) = match base {
+            Base::Old => (self.old_start, beside(self.old_start, old_len, new_len)),
+            Base::New => (beside(self.new_start, new_len, old_len), self.new_start),
+        };
+        if (old_start, new_start) == (self.old_start, self.new_start) {
+            return self.clone();
+        }
+        Hunk {
+            old_start,
+            new_start,
+            header: format!("@@ -{old_start},{old_len} +{new_start},{new_len} @@"),
+            ..self.clone()
+        }
+    }
+
     /// For every line, whether the unbroken run of changes it is in has a
     /// picked line of `kind`.
     fn runs_picking(&self, picked: &BTreeSet<usize>, kind: LineKind) -> Vec<bool> {

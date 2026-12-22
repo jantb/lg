@@ -268,3 +268,60 @@ fn undo_stays_on_the_branch_it_is_asked_on() {
     assert_eq!(subjects(dir), ["two", "one"]);
     assert_eq!(sha(dir, "main"), main);
 }
+
+/// A file taken out of git and ignored is only on disk: nothing can bring an
+/// edit to it back.
+#[test]
+fn an_edited_ignored_file_is_never_overwritten() {
+    let dir = four_commits();
+    let dir = dir.path();
+    write(dir, ".env", "old\n");
+    commit_all(dir, "track the settings");
+    git_ok(dir, &["rm", "-q", "--cached", ".env"]);
+    write(dir, ".gitignore", ".env\n");
+    git_ok(dir, &["add", ".gitignore"]);
+    git_ok(dir, &["commit", "-q", "-m", "stop tracking them"]);
+
+    write(dir, ".env", "my edit\n");
+    let before = everything(dir);
+    assert!(with_repo(dir, || lg::git::drop_commit(&sha(dir, "HEAD"))).is_err());
+    assert!(undo_latest(dir, UndoFiles::GoBack).is_err());
+    assert_eq!(read(dir, ".env"), "my edit\n");
+    assert_eq!(everything(dir), before);
+
+    // Nothing is lost by writing the same thing over it.
+    write(dir, ".env", "old\n");
+    undo_latest(dir, UndoFiles::GoBack).unwrap();
+    assert_eq!(subjects(dir)[0], "track the settings");
+}
+
+#[test]
+fn an_ignored_file_where_a_folder_has_to_go_is_kept() {
+    let dir = four_commits();
+    let dir = dir.path();
+    fs::create_dir(dir.join("out")).unwrap();
+    write(dir, "out/log", "tracked\n");
+    commit_all(dir, "track a log");
+    git_ok(dir, &["rm", "-q", "-r", "out"]);
+    write(dir, ".gitignore", "out\n");
+    commit_all(dir, "ignore it");
+    write(dir, "out", "only here\n");
+    assert!(undo_latest(dir, UndoFiles::GoBack).is_err());
+    assert_eq!(read(dir, "out"), "only here\n");
+}
+
+#[test]
+fn undo_never_throws_away_what_is_staged() {
+    let dir = four_commits();
+    let dir = dir.path();
+    write(dir, "one", "staged\n");
+    stage_in(dir, "one");
+    write(dir, "one", "worked on since\n");
+    assert!(undo_latest(dir, UndoFiles::GoBack).is_err());
+    assert_eq!(stdout_of(dir, &["show", ":one"]), "staged\n");
+
+    undo_latest(dir, UndoFiles::Stay).unwrap();
+    assert_eq!(subjects(dir)[0], "three");
+    assert_eq!(stdout_of(dir, &["show", ":one"]), "staged\n");
+    assert_eq!(read(dir, "one"), "worked on since\n");
+}
