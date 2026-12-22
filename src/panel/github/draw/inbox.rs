@@ -193,10 +193,10 @@ pub(super) fn draw_detail(state: &AppState, area: Rect, frame: &mut Frame) {
         Line::from(Span::styled(explain(&item.reason), LABEL)),
         Line::from(""),
     ];
-    match inbox.review_checkout(item) {
+    match inbox.checkout_of(item) {
         Some(dir) => {
             lines.push(Line::from(Span::styled(
-                "Enter opens a guided review in",
+                "Enter shows its conversations in",
                 LABEL,
             )));
             lines.push(Line::from(Span::styled(

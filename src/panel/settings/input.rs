@@ -419,12 +419,7 @@ pub(super) fn handle(state: &mut AppState, key: KeyEvent) -> Result<()> {
                         return Ok(());
                     }
                     if pressed == 'R' {
-                        let restarted = state.sessions.restart(id)?;
-                        if let Some(guided) = state.guided.as_mut()
-                            && guided.chat == Some(id)
-                        {
-                            guided.chat = Some(restarted);
-                        }
+                        state.sessions.restart(id)?;
                     } else {
                         state.sessions.close(id);
                     }

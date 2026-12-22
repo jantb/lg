@@ -13,7 +13,6 @@ mod context;
 mod diff;
 pub mod environments;
 mod flow;
-pub mod guided;
 mod history;
 pub mod hunk;
 mod index;
@@ -23,7 +22,6 @@ pub mod patch;
 mod plain;
 mod release;
 mod remote;
-mod review;
 mod stash;
 mod status;
 mod worktree;
@@ -36,7 +34,6 @@ pub use branches::{
     local_branch_names, nested_repo_branches, nested_repo_branches_at, nested_repo_remote_branches,
     nested_repo_remote_branches_at,
 };
-use commits::preferred_commit_ref;
 pub use commits::{
     Commit, commit_messages_since, counts_ahead_behind, list_commits, list_commits_for_ref,
     recent_commit_messages, unpushed_shas,
@@ -90,9 +87,6 @@ pub use release::{
 pub use remote::{
     FetchOutcome, ForcePushPlan, fetch_updates, force_push_plan, merge_upstream, pull, push,
     push_force_with_lease, push_with_upstream, remote_url, remote_urls, set_branch_upstream,
-};
-pub use review::{
-    BranchDiff, Language, branch_diff_against_main, codebase_diff, is_test_path, unpushed_diff,
 };
 pub use stash::{StashEntry, stash_apply, stash_drop, stash_list, stash_pop, stash_push};
 pub use status::{

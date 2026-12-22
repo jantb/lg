@@ -29,8 +29,8 @@ pub struct Inbox {
     done: HashSet<String>,
     /// Threads being marked done on GitHub, with the call doing it.
     marking: Vec<(Vec<String>, Pending<()>)>,
-    /// The pull request a guided review is waiting on.
-    reviewing: Option<Pending<PullRequest>>,
+    /// The pull request about to be shown in its checkout.
+    showing: Option<Pending<PullRequest>>,
 }
 
 impl Inbox {
@@ -42,9 +42,9 @@ impl Inbox {
         self.read.items.get(self.idx)
     }
 
-    /// The checkout a review of `item` would run in, when it is a pull
-    /// request lg can review.
-    pub fn review_checkout(&self, item: &InboxItem) -> Option<&PathBuf> {
+    /// The checkout `item` can be shown in, when it is a pull request of a
+    /// repository checked out here.
+    pub fn checkout_of(&self, item: &InboxItem) -> Option<&PathBuf> {
         matches!(item.subject, Subject::PullRequest(_))
             .then(|| self.read.checkout(&item.repo))
             .flatten()
@@ -73,7 +73,7 @@ impl Inbox {
 }
 
 /// The checkouts whose repositories the inbox watches: the one on screen
-/// first, so a review lands there rather than in another checkout of the same
+/// first, so a pull request opens there rather than in another checkout of the same
 /// repository, then the workspace and the repositories nested in it.
 fn watched_dirs(state: &AppState) -> Vec<PathBuf> {
     let workspace = state.workspace_root.as_deref().map(PathBuf::from);
@@ -130,13 +130,17 @@ pub fn poll(state: &mut AppState) {
         }
     }
     poll_marking(state);
-    // A review opened before the switch to its checkout has been read would
-    // judge the pull request against the branch of the checkout left behind.
+    // Shown before the switch to its checkout has been read, its conversations
+    // would be judged against the branch of the checkout left behind.
     if state.refresh_job.is_none()
-        && let Some(answer) = take_answer(&mut state.github.inbox.reviewing)
+        && let Some(answer) = take_answer(&mut state.github.inbox.showing)
     {
         match answer {
-            Ok(pr) => crate::panel::guided::open_pull_request(state, &pr),
+            Ok(pr) => {
+                state.show_github();
+                state.github.tab = Tab::PullRequests;
+                super::threads::open(state, pr.number, pr.title, pr.head);
+            }
             Err(err) => state.set_status(err, true),
         }
     }
@@ -274,7 +278,7 @@ fn clear_updates(state: &mut AppState) {
     state.set_status(format!("cleared {} updates", updates.len()), false);
 }
 
-/// Review the selected pull request in its checkout, show an issue of the
+/// Show the selected pull request's conversations in its checkout, show an issue of the
 /// checkout on screen among its issues, or open anything else in the browser.
 fn open(state: &mut AppState) {
     let inbox = &state.github.inbox;
@@ -288,8 +292,8 @@ fn open(state: &mut AppState) {
         super::issues::show(state, number);
         return;
     }
-    let action = match (inbox.review_checkout(item), &item.subject) {
-        (Some(dir), Subject::PullRequest(number)) => GitHubAction::ReviewInCheckout {
+    let action = match (inbox.checkout_of(item), &item.subject) {
+        (Some(dir), Subject::PullRequest(number)) => GitHubAction::ShowInCheckout {
             dir: dir.clone(),
             number: *number,
         },
@@ -297,7 +301,7 @@ fn open(state: &mut AppState) {
             url: item.url.clone(),
         },
     };
-    if matches!(action, GitHubAction::ReviewInCheckout { .. }) {
+    if matches!(action, GitHubAction::ShowInCheckout { .. }) {
         state.show_diff();
     }
     dispatch(state, action);
@@ -310,14 +314,11 @@ pub(super) fn here(state: &AppState, item: &InboxItem) -> bool {
     active.is_some() && state.github.inbox.read.checkout(&item.repo) == active.as_ref()
 }
 
-/// Fetch pull request `number` in the checkout lg now points at, and open a
-/// guided review of it once it is here.
-pub fn start_review(state: &mut AppState, number: u64) {
-    state.github.inbox.reviewing = Some(spawn_read(move || crate::github::pull_request(number)));
-    state.set_status(
-        format!("reading #{number} for a guided review\u{2026}"),
-        false,
-    );
+/// Fetch pull request `number` in the checkout lg now points at, and show its
+/// conversations once it is here.
+pub fn show_pull_request(state: &mut AppState, number: u64) {
+    state.github.inbox.showing = Some(spawn_read(move || crate::github::pull_request(number)));
+    state.set_status(format!("reading #{number}\u{2026}"), false);
 }
 
 pub(super) fn select(state: &mut AppState, idx: usize) {
@@ -420,14 +421,14 @@ mod tests {
     }
 
     #[test]
-    fn a_review_request_opens_a_guided_review_in_its_checkout() {
+    fn a_review_request_opens_in_its_checkout() {
         let mut state = inbox_open_on(vec![review_request("acme/app", 7)]);
 
         press(&mut state, 'v');
 
         assert_eq!(
             github_action(&state),
-            Some(GitHubAction::ReviewInCheckout {
+            Some(GitHubAction::ShowInCheckout {
                 dir: PathBuf::from("/work/app"),
                 number: 7,
             })

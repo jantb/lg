@@ -71,9 +71,8 @@ pub(crate) fn forward_paste(state: &mut AppState, text: &str) -> bool {
 /// draw, and what to say about one that ended.
 pub(crate) fn pump(state: &mut AppState) -> SessionPump {
     let shown = state.session_view();
-    // The review's chat is on screen too.
-    let chat = crate::panel::guided::chat_on_screen(state)
-        .or_else(|| crate::panel::github::threads_chat_on_screen(state));
+    // The chat beside a pull request's conversations is on screen too.
+    let chat = crate::panel::github::threads_chat_on_screen(state);
     let report = state.sessions.pump();
     let mut pumped = SessionPump {
         shown_changed: report
@@ -158,12 +157,6 @@ impl App {
     pub(super) fn sync_session_keyboard(&mut self) {
         let wanted = self.state.session_capture
             || self.state.modal == Modal::Settings
-            || (self.state.modal == Modal::GuidedReview
-                && self
-                    .state
-                    .guided
-                    .as_ref()
-                    .is_some_and(|guided| guided.typing()))
             || (self.state.modal == Modal::Conflict
                 && self
                     .state

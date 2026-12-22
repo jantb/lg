@@ -36,7 +36,6 @@ fn modal_section(modal: Modal) -> Option<&'static str> {
         Modal::DeleteBranch => "Delete branch",
         Modal::Worktree => "New worktree",
         Modal::ConfirmDestructive => "Confirm prompts",
-        Modal::GuidedReview => "Guided review",
         Modal::Stash => "Stash",
         Modal::StatusDetails => "Error details",
     })
@@ -61,20 +60,7 @@ fn tone_color(tone: Tone) -> Color {
 /// so it never offers a key the modal is not listening for. On the GitHub
 /// repositories tab, say, letters are typed into the search.
 fn modal_footer_title(state: &AppState, modal: Modal) -> Option<&'static str> {
-    use crate::panel::guided::Mode as GuidedMode;
     Some(match modal {
-        Modal::GuidedReview => match state.guided.as_deref() {
-            Some(guided) => match &guided.mode {
-                GuidedMode::Browse => "Guided review",
-                GuidedMode::Note { .. } => "Guided review: writing",
-                GuidedMode::Summary { .. } if guided.source.is_pull_request() => {
-                    "Guided review: submit"
-                }
-                GuidedMode::Summary { .. } => "Guided review: notes",
-                GuidedMode::Chat => "Guided review: chat",
-            },
-            None => "Guided review",
-        },
         Modal::Settings => crate::panel::settings::key_section(&state.settings_hub),
         Modal::Environments if state.environment_view.preview.is_some() => "Environments: preview",
         modal => return modal_section(modal),
@@ -122,19 +108,6 @@ fn footer_spans_for(
     let keys_shown: Vec<&'static str> = if modal == Modal::Flow && !state.branch_actions_available()
     {
         vec!["Esc"]
-    } else if title == "Guided review"
-        && !state
-            .guided
-            .as_deref()
-            .is_some_and(|guided| guided.source.is_pull_request())
-    {
-        // Only a pull request has a page to open in the browser.
-        footer
-            .order
-            .iter()
-            .copied()
-            .filter(|key| *key != "O")
-            .collect()
     } else {
         footer.order.to_vec()
     };
@@ -321,8 +294,6 @@ fn default_spans(state: &AppState) -> Vec<Span<'static>> {
 fn shortcut_visible(state: &AppState, key: &str, label: &str) -> bool {
     match (key, label) {
         ("F", _) => state.branch_actions_available(),
-        // A guided review needs a checkout to read the change from.
-        ("R", _) => state.repo_root.is_some(),
         ("p", _) => state.pull_available(),
         ("v", _) => diff_view_toggle_available(state),
         // Only a session row has a session to close.
@@ -577,32 +548,6 @@ mod tests {
             .collect()
     }
 
-    /// Only a pull request has a page, so only its walk offers the browser.
-    #[test]
-    fn the_guided_review_footer_offers_the_browser_for_a_pull_request() {
-        use crate::panel::guided::{Guided, Source};
-        let mut state = AppState::new();
-        state.modal = Modal::GuidedReview;
-
-        state.guided = Some(Box::new(Guided::new(Source::PullRequest {
-            number: 7,
-            title: "Add a cache".into(),
-            head: "cache".into(),
-            base: "main".into(),
-            commit: String::new(),
-            local: false,
-        })));
-        let pr = footer_text(&state);
-        assert!(pr.contains("O browser"), "{pr}");
-
-        state.guided = Some(Box::new(Guided::new(Source::Unpushed {
-            branch: "feature".into(),
-            base_ref: String::new(),
-        })));
-        let local = footer_text(&state);
-        assert!(!local.contains("browser"), "{local}");
-    }
-
     /// The repositories tab types letters into its search, so the footer
     /// offers the search and its keys rather than the pull request letters,
     /// which would only be typed.
@@ -612,7 +557,7 @@ mod tests {
         state.show_github();
 
         let prs = footer_text(&state);
-        for hint in ["D draft", "X close", "o browser", "v guided review"] {
+        for hint in ["D draft", "X close", "o browser", "t conversations"] {
             assert!(prs.contains(hint), "{hint}: {prs}");
         }
 
@@ -687,25 +632,6 @@ mod tests {
     /// the configured name is a request and the answered name is the fact.
     /// Naming the wrong one made the footer confidently wrong about which model
     /// had just written a commit message.
-    /// A guided review reads the change from a checkout, so the footer only
-    /// offers it when there is one to read.
-    #[test]
-    fn the_footer_offers_a_guided_review_only_with_a_checkout_open() {
-        let text = |state: &AppState| {
-            default_spans(state)
-                .iter()
-                .map(|span| span.content.as_ref())
-                .collect::<String>()
-        };
-        let mut state = AppState::new();
-        state.focus = Pane::Files;
-        state.repo_root = None;
-        assert!(!text(&state).contains("guided review"), "{}", text(&state));
-
-        state.repo_root = Some("/repo".into());
-        assert!(text(&state).contains("R guided review"), "{}", text(&state));
-    }
-
     #[test]
     fn the_footer_names_the_model_that_answered() {
         let mut state = AppState::new();

@@ -746,7 +746,7 @@ fn settles_to(sessions: &mut Sessions, id: SessionId, want: SessionActivity) -> 
     false
 }
 
-/// The guided review chat runs a second claude in the checkout the main one
+/// The chat beside a pull request's conversations runs a second claude in the checkout the main one
 /// runs in. Each has to hear only its own turn, or one finishing marks the
 /// other idle while it still works.
 #[cfg(unix)]
@@ -759,7 +759,7 @@ fn two_claude_sessions_in_one_checkout_each_hear_only_their_own_hooks() {
         .expect("start main");
     let main_args = claude.launch_args(1);
     let chat = sessions
-        .start_profile(claude.spec("review chat · main"), &claude.profile, (24, 80))
+        .start_profile(claude.spec("conversations · #7"), &claude.profile, (24, 80))
         .expect("start chat");
     claude.launch_args(2);
 

@@ -22,7 +22,6 @@ impl App {
     /// alike, so switching between them is one code path.
     pub(in crate::app) fn switch_to_repository(&mut self, dir: &std::path::Path, label: &str) {
         crate::git::set_active_repo(dir);
-        crate::panel::guided::leave_repository(&mut self.state);
 
         // A failed watcher only costs automatic refreshes, so the switch still
         // goes through — but say so, because staleness is otherwise silent.

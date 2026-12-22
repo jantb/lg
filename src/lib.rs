@@ -14,6 +14,7 @@ pub mod settings;
 pub mod state;
 pub mod term;
 pub mod terrarium;
+mod test_path;
 pub mod ui;
 
 pub mod preferences_cli;

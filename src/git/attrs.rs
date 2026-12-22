@@ -38,7 +38,7 @@ pub struct FileAttrs {
 }
 
 impl FileAttrs {
-    /// Whether this file's contents should be withheld from the review and any
+    /// Whether this file's contents should be withheld from the diff pane and any
     /// prompt built from it.
     pub fn suppressed(&self) -> bool {
         self.no_diff || self.generated || self.vendored

@@ -138,7 +138,7 @@ pub fn load() -> Loaded {
 }
 
 /// Whether the model is asked for anything: commit messages, conflict
-/// resolutions and review assists. `LG_LLM_ENABLED=0` turns it off for one run.
+/// resolutions. `LG_LLM_ENABLED=0` turns it off for one run.
 pub fn ai_enabled() -> bool {
     load().config.models.enabled
 }

@@ -111,18 +111,6 @@ pub fn render(state: &AppState, area: Rect, frame: &mut Frame) {
                 Style::default().fg(Color::Gray),
             ),
         ]),
-        Line::from(vec![
-            Span::raw("  "),
-            Span::styled("Review style  ", Style::default().fg(Color::Yellow)),
-            Span::styled(
-                if state.settings_review_style_is_custom {
-                    "custom (Ctrl+R to edit)"
-                } else {
-                    "built-in default (Ctrl+R to edit)"
-                },
-                Style::default().fg(Color::Gray),
-            ),
-        ]),
         save_line(state),
         Line::from(""),
     ]);
@@ -187,7 +175,6 @@ pub fn render(state: &AppState, area: Rect, frame: &mut Frame) {
             ("Enter", Color::Green, "open/save"),
             ("Ctrl+S", Color::Green, "save"),
             ("Ctrl+E", Color::Cyan, "prompt"),
-            ("Ctrl+R", Color::Cyan, "review style"),
             ("Ctrl+D", Color::Cyan, "derive from history"),
             ("Ctrl+U", Color::Red, "reset"),
             ("Esc", Color::Gray, "cancel"),
@@ -321,9 +308,7 @@ fn hint_for(state: &AppState) -> &'static str {
         SettingsField::Model => {
             "Enter to pick from the Claude models the CLI offers, or type one. Empty uses the CLI's default."
         }
-        SettingsField::PrLanguage => {
-            "Language for generated commit messages, PR text, and review prose."
-        }
+        SettingsField::PrLanguage => "Language for generated commit messages and PR text.",
         SettingsField::CommentStyle => {
             "Format the project's commit messages follow. Up/Down compares the shapes \
              derived from history; typing overrides them."
@@ -405,9 +390,6 @@ pub fn handle_key(state: &mut AppState, key: KeyEvent) -> Result<()> {
     match key.code {
         KeyCode::Char('e') if ctrl => {
             state.pending_action = Some(PendingAction::EditCommitPrompt);
-        }
-        KeyCode::Char('r') if ctrl => {
-            state.pending_action = Some(PendingAction::EditReviewStyle);
         }
         KeyCode::Char('u') if ctrl => {
             state.pending_action = Some(PendingAction::ClearSettings);

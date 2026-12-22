@@ -308,14 +308,11 @@ pub(super) fn describe(category: Category, field: &Field) -> Option<&'static str
         (Category::Writing, _, "commit_prompt") => {
             "The instructions given to the model before the staged diff. Enter opens the whole text in the editor; v previews the assembled prompt."
         }
-        (Category::Writing, _, "review_style") => {
-            "House rules the reviewer checks changes against."
-        }
         (Category::Models, _, "enabled") => {
-            "Whether lg asks the model at all. Off, commit messages are typed by hand and conflicts and reviews are left alone; use it when the claude CLI is not available."
+            "Whether lg asks the model at all. Off, commit messages are typed by hand and conflicts are left alone; use it when the claude CLI is not available."
         }
         (Category::Models, _, "claude_model") => {
-            "Model the claude CLI (tools off, your Claude Code login) is asked for, for commit messages, review assists, the review chat, guided reviews and conflict resolutions. Enter picks from the models the CLI offers; any other model id may be typed. Empty uses the Claude agent profile's model, or the CLI default."
+            "Model the claude CLI (tools off, your Claude Code login) is asked for, for commit messages and conflict resolutions. Enter picks from the models the CLI offers; any other model id may be typed. Empty uses the Claude agent profile's model, or the CLI default."
         }
         (Category::Agents, _, "name") => "How the agent is listed in the session picker.",
         (Category::Agents, _, "adapter") => {

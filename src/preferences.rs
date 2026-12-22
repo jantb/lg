@@ -34,7 +34,6 @@ pub struct Writing {
     pub language: String,
     pub comment_style: String,
     pub commit_prompt: String,
-    pub review_style: String,
 }
 /// The defaults are the per-checkout settings' own, so the two cannot drift.
 impl Default for Writing {
@@ -46,7 +45,7 @@ impl Default for Writing {
 #[serde(default, deny_unknown_fields)]
 pub struct Models {
     /// Whether lg talks to the model at all. Off, the commit message is typed,
-    /// conflicts are left to the person, and the review assists stay quiet.
+    /// and conflicts are left to the person.
     pub enabled: bool,
     /// The model the `claude` CLI asks for (`sonnet`, `opus`, `haiku` or a
     /// full id). Empty uses the Claude agent profile's model, or the CLI's

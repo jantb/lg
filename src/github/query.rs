@@ -82,27 +82,3 @@ pub fn repositories(owner: Option<&str>) -> Result<Vec<Repository>> {
 pub fn owners() -> Result<Owners> {
     parse_owners(&run(&["api", "graphql", "-f", OWNERS_QUERY])?)
 }
-
-/// The pull request's change as a unified diff, the way GitHub shows it.
-pub fn pr_diff(number: u64) -> Result<String> {
-    run(&["pr", "diff", &number.to_string()])
-}
-
-/// The commit the pull request's head is at, which inline comments are
-/// pinned to.
-pub fn pr_head(number: u64) -> Result<String> {
-    let out = run(&[
-        "pr",
-        "view",
-        &number.to_string(),
-        "--json",
-        "headRefOid",
-        "--jq",
-        ".headRefOid",
-    ])?;
-    let oid = out.trim();
-    if oid.is_empty() {
-        anyhow::bail!("gh did not report the head commit of #{number}");
-    }
-    Ok(oid.to_string())
-}

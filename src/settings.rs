@@ -14,14 +14,13 @@ use anyhow::{Context, Result};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::config::{COMMIT_PROMPT_PREFIX, REVIEW_STYLE_GUIDE};
+use crate::config::COMMIT_PROMPT_PREFIX;
 
 const SETTINGS_DIR_ENV: &str = "LG_SETTINGS_DIR";
 const SETTINGS_FILE: &str = "settings";
 const COMMIT_PROMPT_FILE: &str = "commit-prompt.txt";
-const REVIEW_STYLE_FILE: &str = "review-style.md";
 /// Every file a checkout's settings are kept in.
-const SETTINGS_FILES: [&str; 3] = [SETTINGS_FILE, COMMIT_PROMPT_FILE, REVIEW_STYLE_FILE];
+const SETTINGS_FILES: [&str; 2] = [SETTINGS_FILE, COMMIT_PROMPT_FILE];
 const KEY_PR_LANGUAGE: &str = "pr_language";
 const KEY_COMMENT_STYLE: &str = "comment_style";
 
@@ -37,14 +36,6 @@ pub struct RepoSettings {
     /// Prompt prefix used to generate commit messages. Defaults to the built-in
     /// prefix; an edited `commit-prompt.txt` replaces it verbatim.
     pub commit_prompt: String,
-    /// The style guide the review tasks measure a change against. Defaults to
-    /// the built-in one; an edited `review-style.md` replaces it verbatim.
-    ///
-    /// This is per checkout rather than global because a style guide is about
-    /// one codebase: the rules that catch a real problem in a Kotlin service
-    /// are noise in a Rust binary, and a model told to apply them anyway
-    /// reports the noise.
-    pub review_style: String,
 }
 
 impl Default for RepoSettings {
@@ -53,7 +44,6 @@ impl Default for RepoSettings {
             pr_language: DEFAULT_PR_LANGUAGE.to_string(),
             comment_style: String::new(),
             commit_prompt: COMMIT_PROMPT_PREFIX.to_string(),
-            review_style: REVIEW_STYLE_GUIDE.to_string(),
         }
     }
 }
@@ -65,7 +55,6 @@ impl From<crate::preferences::Writing> for RepoSettings {
             pr_language: w.language,
             comment_style: w.comment_style,
             commit_prompt: w.commit_prompt,
-            review_style: w.review_style,
         }
     }
 }
@@ -76,7 +65,6 @@ impl From<RepoSettings> for crate::preferences::Writing {
             language: s.pr_language,
             comment_style: s.comment_style,
             commit_prompt: s.commit_prompt,
-            review_style: s.review_style,
         }
     }
 }
@@ -84,10 +72,6 @@ impl From<RepoSettings> for crate::preferences::Writing {
 impl RepoSettings {
     pub fn commit_prompt_is_custom(&self) -> bool {
         self.commit_prompt != COMMIT_PROMPT_PREFIX
-    }
-
-    pub fn review_style_is_custom(&self) -> bool {
-        self.review_style != REVIEW_STYLE_GUIDE
     }
 }
 
@@ -125,7 +109,7 @@ pub(crate) fn legacy_files(root: &str) -> Vec<PathBuf> {
 const WRITING: &str = "writing";
 
 /// The `writing` fields the settings modal edits, and so the ones its save
-/// writes. The commit prompt and review style are edited as files of their own.
+/// writes. The commit prompt is edited as a file of its own.
 const MODAL_FIELDS: [&str; 2] = ["language", "comment_style"];
 
 /// Save what the settings modal edits for this checkout.
@@ -184,12 +168,6 @@ pub fn settings_dir_display() -> String {
 /// edit rather than an empty buffer.
 pub fn ensure_commit_prompt_file() -> Result<PathBuf> {
     ensure_seeded_file(COMMIT_PROMPT_FILE, COMMIT_PROMPT_PREFIX)
-}
-
-/// The same for the review style guide, so editing it starts from the built-in
-/// text rather than from a blank page nobody would know how to fill.
-pub fn ensure_review_style_file() -> Result<PathBuf> {
-    ensure_seeded_file(REVIEW_STYLE_FILE, REVIEW_STYLE_GUIDE)
 }
 
 fn ensure_seeded_file(name: &str, seed: &str) -> Result<PathBuf> {
@@ -280,16 +258,12 @@ fn normalize_language(language: &str) -> String {
 
 fn load_from_dir(dir: &Path) -> RepoSettings {
     let text = fs::read_to_string(dir.join(SETTINGS_FILE)).unwrap_or_default();
-    parse_settings(
-        &text,
-        read_override(dir, COMMIT_PROMPT_FILE),
-        read_override(dir, REVIEW_STYLE_FILE),
-    )
+    parse_settings(&text, read_override(dir, COMMIT_PROMPT_FILE))
 }
 
 /// A file that replaces a built-in text, or `None` when there is nothing usable
-/// in it. A blank file is a file somebody emptied, not a style guide of no
-/// rules, so it falls back rather than silently disarming the review.
+/// in it. A blank file is a file somebody emptied, not a prompt that says
+/// nothing, so it falls back.
 fn read_override(dir: &Path, name: &str) -> Option<String> {
     fs::read_to_string(dir.join(name))
         .ok()
@@ -297,17 +271,10 @@ fn read_override(dir: &Path, name: &str) -> Option<String> {
         .filter(|text| !text.trim().is_empty())
 }
 
-fn parse_settings(
-    text: &str,
-    commit_prompt: Option<String>,
-    review_style: Option<String>,
-) -> RepoSettings {
+fn parse_settings(text: &str, commit_prompt: Option<String>) -> RepoSettings {
     let mut settings = RepoSettings::default();
     if let Some(prompt) = commit_prompt {
         settings.commit_prompt = prompt;
-    }
-    if let Some(style) = review_style {
-        settings.review_style = style;
     }
     for line in text.lines() {
         let line = line.trim();
@@ -447,29 +414,25 @@ mod tests {
             pr_language: "Norwegian".to_string(),
             comment_style: String::new(),
             commit_prompt: COMMIT_PROMPT_PREFIX.to_string(),
-            review_style: REVIEW_STYLE_GUIDE.to_string(),
         };
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join(SETTINGS_FILE), render_settings(&settings)).unwrap();
         assert_eq!(load_from_dir(dir.path()), settings);
     }
 
-    /// Resetting returns the checkout to the built-in prompt and guide, but
-    /// hand-written ones are kept beside where they were, to be restored.
+    /// Resetting returns the checkout to the built-in prompt, but a
+    /// hand-written one is kept beside where it was, to be restored.
     #[test]
-    fn resetting_keeps_a_backup_of_the_custom_prompt_and_style() {
+    fn resetting_keeps_a_backup_of_the_custom_prompt() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join(COMMIT_PROMPT_FILE), "House rules.\n").unwrap();
-        fs::write(dir.path().join(REVIEW_STYLE_FILE), "- No unwrap.\n").unwrap();
 
         remove_settings_files(dir.path()).unwrap();
 
         let settings = load_from_dir(dir.path());
         assert!(!settings.commit_prompt_is_custom());
-        assert_eq!(settings.review_style, REVIEW_STYLE_GUIDE);
         let backup = |name: &str| fs::read_to_string(dir.path().join(format!("{name}.bak")));
         assert_eq!(backup(COMMIT_PROMPT_FILE).unwrap(), "House rules.\n");
-        assert_eq!(backup(REVIEW_STYLE_FILE).unwrap(), "- No unwrap.\n");
     }
 
     #[test]
@@ -479,44 +442,6 @@ mod tests {
         let settings = load_from_dir(dir.path());
         assert_eq!(settings.commit_prompt, "Custom prompt.");
         assert!(settings.commit_prompt_is_custom());
-    }
-
-    /// The built-in guide is about code in general. A checkout with conventions
-    /// of its own gets to state them, and is then measured against those alone.
-    #[test]
-    fn review_style_file_overrides_the_built_in_guide() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(
-            dir.path().join(REVIEW_STYLE_FILE),
-            "- Rust 2024, no unwrap outside tests.\n",
-        )
-        .unwrap();
-
-        let settings = load_from_dir(dir.path());
-
-        assert_eq!(
-            settings.review_style,
-            "- Rust 2024, no unwrap outside tests."
-        );
-        assert!(settings.review_style_is_custom());
-    }
-
-    #[test]
-    fn a_checkout_with_no_review_style_file_keeps_the_built_in_guide() {
-        let settings = load_from_dir(tempfile::tempdir().unwrap().path());
-
-        assert_eq!(settings.review_style, REVIEW_STYLE_GUIDE);
-        assert!(!settings.review_style_is_custom());
-    }
-
-    /// An emptied file is a file somebody emptied, not a style guide with no
-    /// rules in it.
-    #[test]
-    fn blank_review_style_file_falls_back_to_the_built_in_guide() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join(REVIEW_STYLE_FILE), "  \n\n").unwrap();
-
-        assert_eq!(load_from_dir(dir.path()).review_style, REVIEW_STYLE_GUIDE);
     }
 
     #[test]
@@ -534,7 +459,6 @@ mod tests {
     fn retired_and_malformed_entries_keep_the_defaults() {
         let settings = parse_settings(
             "commit_subject_max_chars=72\ncommit_body_max_lines=8\nnonsense\npr_language=\n",
-            None,
             None,
         );
         assert_eq!(settings, RepoSettings::default());

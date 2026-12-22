@@ -256,9 +256,6 @@ pub enum OperationKind {
     OpenPullRequest,
     /// Clones a repository beside this one, which lg then moves to.
     Clone,
-    /// Submits a guided review's notes as a pull request review; the notes
-    /// are cleared once GitHub has them, so they are never sent twice.
-    SubmitReview,
     /// Adds to, applies or drops from the stash; an open stash list is read
     /// again afterwards.
     Stash,

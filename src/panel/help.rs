@@ -28,9 +28,6 @@ const DESC_WIDTH: usize = OVERLAY_WIDTH as usize - 2 - 2 - KEY_COLUMN;
 /// The section the overlay opens at and highlights: the one whose keys the
 /// pane behind it is listening for.
 fn active_title(state: &AppState) -> Option<&'static str> {
-    if state.help_return == Modal::GuidedReview {
-        return Some("Guided review");
-    }
     keys::active_section(state.prev_focus, state.main_keys()).map(|section| section.title)
 }
 

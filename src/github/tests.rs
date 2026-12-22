@@ -2,7 +2,6 @@ use std::path::{Path, PathBuf};
 
 use super::gh::failure;
 use super::query::search_terms;
-use super::review::review_payload;
 use super::threads::{counts_query, parse_thread_counts, parse_threads};
 use super::*;
 
@@ -37,28 +36,6 @@ fn hiding_drafts_searches_any_list_newest_first() {
         search_terms(PrFilter::ReviewRequested, true).as_deref(),
         Some("user-review-requested:@me draft:false sort:created-desc")
     );
-}
-
-#[test]
-fn a_review_carries_every_inline_comment_and_always_a_body() {
-    let payload = review_payload(
-        "abc123",
-        ReviewEvent::RequestChanges,
-        "  ",
-        &[LineComment {
-            path: "src/a.rs".into(),
-            line: 11,
-            side: "LEFT",
-            body: "why remove this?".into(),
-        }],
-    );
-
-    assert_eq!(payload["commit_id"], "abc123");
-    assert_eq!(payload["event"], "REQUEST_CHANGES");
-    assert!(!payload["body"].as_str().unwrap().is_empty());
-    assert_eq!(payload["comments"][0]["path"], "src/a.rs");
-    assert_eq!(payload["comments"][0]["line"], 11);
-    assert_eq!(payload["comments"][0]["side"], "LEFT");
 }
 
 const PR_JSON: &str = r#"[

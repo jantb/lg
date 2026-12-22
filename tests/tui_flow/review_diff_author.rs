@@ -93,34 +93,6 @@ fn help_overlay_closes_on_any_non_scroll_key() {
 }
 
 #[test]
-fn main_footer_and_help_call_out_the_guided_review() {
-    let mut app = lg::app::HeadlessApp::new(TestBackend::new(120, 80)).unwrap();
-    app.state.focus = Pane::Main;
-    app.state.repo_root = Some("/nonexistent-lg-repo".into());
-    app.render().unwrap();
-
-    let footer = buffer_text(&app);
-    assert!(
-        footer.contains("guided review"),
-        "main footer should name the guided review: {footer}"
-    );
-
-    app.state.modal = Modal::Help;
-    app.state.prev_focus = Pane::Main;
-    // Read the whole table: the overlay opens at the focused pane's own
-    // section, so what is on screen at any one moment is only part of it.
-    let help = help_text(&mut app, Rect::new(0, 0, 120, 80));
-    assert!(
-        help.contains("Guided review (on main: what is not pushed)"),
-        "help should describe how to start a guided review: {help}"
-    );
-    assert!(
-        !help.contains("Review mode"),
-        "the old review mode is gone: {help}"
-    );
-}
-
-#[test]
 fn author_modal_saves_repository_identity_by_default() {
     let mut state = AppState::new();
     state.modal = Modal::Author;

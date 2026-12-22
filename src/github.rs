@@ -29,8 +29,8 @@ pub use actions::{
 };
 pub use cloning::{clone, clone_dir, open_in_browser};
 pub use parse::{parse_owners, parse_pull_requests, parse_repo_info, parse_repositories};
-pub use query::{owners, pr_diff, pr_head, pull_request, pull_requests, repo_info, repositories};
-pub use review::{LineComment, ReviewEvent, comment, review, submit_review};
+pub use query::{owners, pull_request, pull_requests, repo_info, repositories};
+pub use review::{comment, review};
 pub use threads::{
     ReviewThread, ThreadComment, ThreadCount, reply_to_thread, resolve_thread, review_threads,
     thread_counts,

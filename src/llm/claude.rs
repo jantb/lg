@@ -94,6 +94,9 @@ pub fn prime_claude_models_async() {
 /// `initialize` control request, answered before any prompt is sent, so it
 /// costs no tokens. Empty when the CLI is missing, logged out, or too slow.
 fn fetch_claude_models() -> Vec<ClaudeModel> {
+    if offline() {
+        return Vec::new();
+    }
     let agent = crate::agents::claude_profile();
     let Some(program) = crate::agents::resolve(&agent.executable) else {
         return Vec::new();
@@ -281,13 +284,21 @@ fn report_early_exit(
     let _ = tx.send(GenMsg::Error(message));
 }
 
-/// Whether model requests are kept from running the CLI: in every unit test,
-/// and wherever `LG_LLM_OFFLINE` is set, as `just test` does. A test that
-/// reaches for a model without meaning to then fails at once, as against a
-/// model that is not there, rather than running claude on the login of
-/// whoever runs the tests.
+/// Whether lg is kept from running the CLI: in every test, and wherever
+/// `LG_LLM_OFFLINE` is set. A test that reaches for a model without meaning to
+/// then fails at once, as against a model that is not there, rather than
+/// running claude on the login of whoever runs the tests.
 fn offline() -> bool {
-    cfg!(test) || std::env::var_os("LG_LLM_OFFLINE").is_some_and(|value| !value.is_empty())
+    cfg!(test)
+        || std::env::var_os("LG_LLM_OFFLINE").is_some_and(|value| !value.is_empty())
+        || std::env::current_exe().is_ok_and(|exe| is_cargo_test_binary(&exe))
+}
+
+/// Integration tests link lg as an ordinary library, so `cfg!(test)` is off in
+/// it. Cargo builds their binaries in `target/<profile>/deps`, which it never
+/// runs lg itself from.
+fn is_cargo_test_binary(exe: &std::path::Path) -> bool {
+    exe.parent().is_some_and(|dir| dir.ends_with("deps"))
 }
 
 fn spawn(system: &str, task: ChatTask, stderr: Option<&std::fs::File>) -> std::io::Result<Child> {
@@ -355,138 +366,6 @@ fn claude_args(system: &str, task: ChatTask, model: &str) -> Vec<String> {
         args.extend(["--effort".to_string(), "low".to_string()]);
     }
     args
-}
-
-/// The tools a check may use: enough to read the code, and nothing that
-/// changes it or runs a command.
-const CHECK_TOOLS: &str = "Read,Grep,Glob";
-
-/// Have Claude Code read the code in `cwd` to answer `prompt`, and wait for
-/// its whole answer. It cannot change a file or run a command. Blocks, so it
-/// belongs on a thread.
-///
-/// Once `wanted` is false the run is stopped and its process reaped.
-pub fn run_claude_check(
-    cwd: &std::path::Path,
-    prompt: &str,
-    wanted: &AtomicBool,
-) -> anyhow::Result<String> {
-    run_claude_headless(cwd, prompt, CHECK_TOOLS, &[], wanted)
-}
-
-/// One `claude -p` run in `cwd` limited to `tools`, with no MCP servers and no
-/// settings files with hooks of their own: what it answered, trimmed.
-fn run_claude_headless(
-    cwd: &std::path::Path,
-    prompt: &str,
-    tools: &str,
-    extra_args: &[&str],
-    wanted: &AtomicBool,
-) -> anyhow::Result<String> {
-    use anyhow::Context;
-    let agent = crate::agents::claude_profile();
-    let program = crate::agents::resolve(&agent.executable)
-        .with_context(|| format!("{} was not found on PATH", agent.executable))?;
-    let mut command = Command::new(program);
-    for marker in crate::session::nested_claude_markers() {
-        command.env_remove(marker);
-    }
-    command.args([
-        "-p",
-        "--output-format",
-        "json",
-        "--tools",
-        tools,
-        "--allowedTools",
-        tools,
-        "--strict-mcp-config",
-        "--setting-sources",
-        "",
-        "--no-session-persistence",
-    ]);
-    command.args(extra_args);
-    let model = super::provider::configured_claude_model();
-    if !model.is_empty() {
-        command.args(["--model", &model]);
-    }
-    command.current_dir(cwd);
-    let out = run_while_wanted(command, prompt, wanted)?;
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    let result: Option<serde_json::Value> = stdout
-        .lines()
-        .rev()
-        .find_map(|line| serde_json::from_str(line.trim()).ok());
-    match result {
-        Some(result) if result.get("is_error").and_then(|e| e.as_bool()) != Some(true) => {
-            Ok(result
-                .get("result")
-                .and_then(|r| r.as_str())
-                .unwrap_or_default()
-                .trim()
-                .to_string())
-        }
-        Some(result) => anyhow::bail!(
-            "claude: {}",
-            result
-                .get("result")
-                .and_then(|r| r.as_str())
-                .unwrap_or("the run failed")
-        ),
-        None => anyhow::bail!(
-            "claude exited without an answer: {}",
-            last_lines(String::from_utf8_lossy(&out.stderr).trim(), 3)
-        ),
-    }
-}
-
-/// Run `command` with `prompt` on its stdin to the end, unless `wanted` turns
-/// false first: then the process is killed and reaped, and the run fails.
-fn run_while_wanted(
-    mut command: Command,
-    prompt: &str,
-    wanted: &AtomicBool,
-) -> anyhow::Result<std::process::Output> {
-    use anyhow::Context;
-    let mut child = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .context("start claude")?;
-    if let Some(mut stdin) = child.stdin.take() {
-        let prompt = prompt.to_string();
-        std::thread::spawn(move || {
-            let _ = stdin.write_all(prompt.as_bytes());
-        });
-    }
-    // Read on threads of their own, so neither pipe can fill and stall the
-    // run while this one watches whether it is still wanted.
-    fn read_all<R: Read + Send + 'static>(pipe: Option<R>) -> std::thread::JoinHandle<Vec<u8>> {
-        std::thread::spawn(move || {
-            let mut bytes = Vec::new();
-            if let Some(mut pipe) = pipe {
-                let _ = pipe.read_to_end(&mut bytes);
-            }
-            bytes
-        })
-    }
-    let stdout = read_all(child.stdout.take());
-    let stderr = read_all(child.stderr.take());
-    let status = loop {
-        if !wanted.load(Ordering::SeqCst) {
-            stop(&mut child);
-            anyhow::bail!("claude was stopped: nobody is waiting for its answer");
-        }
-        if let Some(status) = child.try_wait().context("wait for claude")? {
-            break status;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    };
-    Ok(std::process::Output {
-        status,
-        stdout: stdout.join().unwrap_or_default(),
-        stderr: stderr.join().unwrap_or_default(),
-    })
 }
 
 /// The system prompt, and everything else folded into one user turn.
@@ -813,46 +692,12 @@ mod tests {
         assert_eq!(models_from_initialize(&someone_elses), None);
     }
 
-    /// A run nobody wants any more ends at once, and leaves no process behind,
-    /// not even an unreaped one.
     #[test]
-    fn a_run_no_longer_wanted_is_stopped_and_leaves_no_process() {
-        let dir = tempfile::tempdir().unwrap();
-        let pid_file = dir.path().join("pid");
-        let mut command = Command::new("sh");
-        command.args([
-            "-c",
-            &format!("echo $$ > '{}'; exec sleep 5", pid_file.display()),
-        ]);
-        let wanted = std::sync::Arc::new(AtomicBool::new(true));
-        let (done_tx, done_rx) = channel();
-        let running = wanted.clone();
-        std::thread::spawn(move || {
-            let _ = done_tx.send(run_while_wanted(command, "", &running).is_ok());
-        });
-        let started = Instant::now();
-        let pid = loop {
-            if let Some(pid) = std::fs::read_to_string(&pid_file)
-                .ok()
-                .and_then(|text| text.trim().parse::<u32>().ok())
-            {
-                break pid;
-            }
-            assert!(started.elapsed() < Duration::from_secs(5), "never started");
-            std::thread::sleep(Duration::from_millis(10));
-        };
-
-        wanted.store(false, Ordering::SeqCst);
-        let answered = done_rx.recv_timeout(Duration::from_secs(2));
-
-        assert_eq!(answered, Ok(false), "the run was not stopped");
-        let still_there = Command::new("kill")
-            .args(["-0", &pid.to_string()])
-            .stderr(Stdio::null())
-            .status()
-            .unwrap()
-            .success();
-        assert!(!still_there, "the stopped run left process {pid} behind");
+    fn a_test_binary_is_told_apart_from_lg_itself() {
+        let is_test = |exe: &str| is_cargo_test_binary(std::path::Path::new(exe));
+        assert!(is_test("/work/lg/target/debug/deps/tui_flow-892ffe47"));
+        assert!(!is_test("/work/lg/target/debug/lg"));
+        assert!(!is_test("/home/me/.cargo/bin/lg"));
     }
 
     #[test]

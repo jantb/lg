@@ -1,7 +1,7 @@
 //! Telling test code from the code it tests, by path.
 
 /// Whether a path is test code, by the conventions of the ecosystems lg
-/// reviews: Rust and Go `tests/` trees, Maven and Gradle `src/test`, Jest and
+/// highlights: Rust and Go `tests/` trees, Maven and Gradle `src/test`, Jest and
 /// Vitest `__tests__` and `.test.`/`.spec.` files, JUnit and xUnit `*Test`,
 /// `*Tests` and `*Spec` classes, and .NET `Something.Tests` projects.
 pub fn is_test_path(path: &str) -> bool {

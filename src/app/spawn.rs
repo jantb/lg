@@ -53,7 +53,6 @@ fn operation_block_reason(state: &AppState, kind: OperationKind) -> Option<&'sta
                 | OperationKind::StageAllAndCommit
                 | OperationKind::FileSystem
                 | OperationKind::GitHub
-                | OperationKind::SubmitReview
                 | OperationKind::Clone
         )
     {
@@ -387,7 +386,6 @@ pub(crate) fn load_repo_settings_into_state(state: &mut AppState) {
     state.ai_assist = crate::preferences::ai_enabled();
     let settings = crate::settings::load();
     state.settings_prompt_is_custom = settings.commit_prompt_is_custom();
-    state.settings_review_style_is_custom = settings.review_style_is_custom();
     state.settings_pr_language_input = settings.pr_language;
     state.settings_comment_style_input = settings.comment_style;
     state.settings_dir = crate::settings::settings_dir_display();

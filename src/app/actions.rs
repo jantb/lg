@@ -23,7 +23,6 @@ fn save_settings(model: &str, pr_language: &str, comment_style: &str) -> Result<
         pr_language: pr_language.trim().to_string(),
         comment_style: comment_style.trim().to_string(),
         commit_prompt: current.commit_prompt,
-        review_style: current.review_style,
     })
 }
 
@@ -48,7 +47,6 @@ impl App {
         }
         match action {
             PendingAction::GenerateMessage => self.generate_message(),
-            PendingAction::GuidedChat { focus } => self.open_guided_chat(focus),
             PendingAction::ThreadsChat => self.open_threads_chat(),
 
             PendingAction::Commit => self.commit(),
@@ -221,9 +219,6 @@ impl App {
                 "commit prompt",
                 crate::settings::ensure_commit_prompt_file(),
             ),
-            PendingAction::EditReviewStyle => {
-                self.edit_settings_file("review style", crate::settings::ensure_review_style_file())
-            }
 
             PendingAction::OpenProject => self.report_open(crate::git::open_project_in_ide()),
             PendingAction::OpenProjectAt(path) => {
@@ -568,8 +563,6 @@ impl App {
             Ok(()) => self.state.set_status(format!("edited {path}"), false),
             Err(err) => self.state.set_status(format!("edit failed: {err:#}"), true),
         }
-        // Whatever the editor did is part of the change now.
-        crate::panel::guided::reload(&mut self.state);
         self.start_refresh(false);
     }
 }

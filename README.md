@@ -1,8 +1,8 @@
 # lg
 
 `lg` is a terminal UI for git. It covers the everyday loop of staging,
-committing, branching and pushing, and adds a local LLM for commit messages
-and reviews, embedded coding-agent sessions, and a sandbox for running those
+committing, branching and pushing, and adds Claude for commit messages
+and conflicts, embedded coding-agent sessions, and a sandbox for running those
 agents safely.
 
 ## Features
@@ -41,53 +41,11 @@ agents safely.
   change travels.
 - **GitHub.** Through the GitHub CLI (`gh`): list the checkout's pull requests
   with their checks and reviews, check one out in place or in a new worktree,
-  approve, request changes, comment, merge (method, branch cleanup,
-  auto-merge), close or reopen, and open a new pull request for the current
+  approve, request changes, comment, go through its review conversations,
+  merge (method, branch cleanup, auto-merge), close or reopen, and open a new pull request for the current
   branch, prefilled from its commits.
   A second tab lists your repositories, or those of any organization you
   belong to, to clone into the workspace. Needs `gh auth login` once.
-- **Guided review.** Walk the branch against `main` (`R`; on `main` itself,
-  what is not pushed yet), or a pull request (`v` in GitHub), one file at a
-  time, its files listed as their directory tree; `b` or a click on the scope
-  badge moves between the whole branch, only what is not pushed (unpushed
-  commits and uncommitted edits), and the whole codebase as it stands, every
-  file read as if new. `?` inside it lists every key.
-  The walk opens with the model's plan of the whole diff: its concerns,
-  a reading order, each file's risk and what is safe to skim. Once the plan
-  is in, the model reads ahead of you the way the guided-review skill does:
-  the file on screen first, then every file not safe to skim, each with its
-  questions settled in the code, then the whole change once they are all in.
-  The overview shows where the problems are: every open finding, worst
-  first, the files worth watching and the risky ones; a click on any of them
-  opens it at its line. Claude Code opens beside the review from the start
-  and is told once what is open across the whole change, when the reads are
-  in; walking the files tells it nothing more. When it finishes a turn, the
-  change is read again, but a file it fixed is not reviewed anew: the read
-  only says which of its findings are fixed and which stand, in their first
-  words, and raises nothing new except an issue on a line the fix changed;
-  the whole change is read again the same way. A finding you tick off stays
-  dismissed, through every read after. Fix as you go: `f` hands
-  it the finding or note on the cursor line (on the overview, everything
-  open), ready to send. Drag the divider left of it, or press `<` and `>`,
-  to size it. The mode badge in the header (or `M`) walks the files
-  by concern (the default, each file read with the rest of its concern as
-  context) or by issue: every open finding, worst first, which the arrows
-  walk so the main issues come before the nits. Each concern's heading counts
-  its files in, and a bar shows how far the reads have got. Move a line
-  cursor and pin notes to lines; `e` opens `$EDITOR` at the line with lg
-  suspended, and edits show up in the walk at once. After the last file
-  comes the final review (`G`): the whole changeset in one view, with the
-  model reading it as one change for what file-by-file reading misses, its
-  findings pinned under their lines; `↓`/`↑` pick one, `Enter` opens it and
-  `f` hands it to Claude. A change too big for one read is planned in parts,
-  and its final review reads one concern of the plan at a time, so files
-  that work together are read
-  together. `X` twice, or the reset
-  button under the file list, starts the review over. For a pull request, `s`
-  submits every note as inline comments in one review (comment, approve or
-  request changes). Progress, notes and the model's reads live in the git
-  directory, so leaving and coming back resumes where you stopped, with the
-  same findings and without reading again what has not changed.
 - **Conflict assistance.** An in-app conflict editor with model-suggested
   resolutions.
 - **Embedded sessions.** Run a coding agent (claude, codex or pi) or your own
@@ -120,7 +78,7 @@ lg --version    Show the version
 
 Press `?` inside the TUI for the full key reference. `1`–`4` switch panes,
 `0` focuses the diff, `c` commits, `p`/`P` pull and push, `E` opens the
-environments pipeline, `H` opens GitHub, `R` starts a guided review, `w` opens
+environments pipeline, `H` opens GitHub, `w` opens
 worktrees and `,` opens settings. In the diff pane `]`/`[`, `space` and `d`
 work on hunks; in Files `s`/`S` stash; in Commits `y`, `t` and `A` copy,
 revert and amend. `/` filters Files, Branches and Commits as you type (`Esc`
@@ -131,7 +89,7 @@ error, scrollable and copyable with `y`.
 
 ## LLM setup
 
-Commit messages, reviews and conflict resolutions are requested from Claude.
+Commit messages and conflict resolutions are requested from Claude.
 Every request runs through the `claude` CLI with its tools, MCP servers and
 settings files turned off, using your Claude Code login. `models.claude_model`
 (Settings → models, `L`, or `LG_LLM_MODEL` for one run) picks `sonnet`, `opus`,

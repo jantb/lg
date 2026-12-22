@@ -4,6 +4,7 @@ use ratatui::{
 };
 
 use crate::language::{Language, is_source_path};
+use crate::test_path::is_test_path;
 use crate::ui::highlight::highlight_code;
 
 const CODE_BG: Color = Color::Rgb(28, 31, 38);
@@ -377,10 +378,6 @@ fn source_path_style(path: &str, base: Style) -> Style {
         Color::LightCyan
     };
     base.fg(color).add_modifier(Modifier::BOLD)
-}
-
-fn is_test_path(path: &str) -> bool {
-    crate::git::is_test_path(path)
 }
 
 #[cfg(test)]

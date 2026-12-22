@@ -61,7 +61,6 @@ impl AppState {
             || self.conflict_resolve_job.is_some()
             || self.workflow_job.is_some()
             || self.github.loading()
-            || self.guided.as_ref().is_some_and(|guided| guided.working())
     }
 
     /// What the running operation is doing right now, for the ones that report
@@ -113,7 +112,6 @@ impl AppState {
         } else {
             match &self.pending_action {
                 Some(PendingAction::GenerateMessage) => Some("starting generator"),
-                Some(PendingAction::GuidedChat { .. }) => Some("opening the review chat"),
                 Some(PendingAction::ThreadsChat) => Some("opening the chat"),
                 Some(PendingAction::CopyToClipboard { .. }) => Some("copying"),
                 Some(PendingAction::EditFile { .. }) => Some("opening the editor"),
@@ -146,7 +144,6 @@ impl AppState {
                     Some("saving settings")
                 }
                 Some(PendingAction::EditCommitPrompt) => Some("opening commit prompt"),
-                Some(PendingAction::EditReviewStyle) => Some("opening review style"),
                 Some(PendingAction::StageAll | PendingAction::StagePath(_)) => Some("staging"),
                 Some(PendingAction::UnstageAll | PendingAction::UnstagePath(_)) => {
                     Some("unstaging")

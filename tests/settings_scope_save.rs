@@ -87,8 +87,6 @@ fn config_set(args: &[&str]) {
 fn use_own_commit_prompt(text: &str) {
     let path = lg::settings::ensure_commit_prompt_file().unwrap();
     std::fs::write(path, text).unwrap();
-    let path = lg::settings::ensure_review_style_file().unwrap();
-    std::fs::write(path, format!("{text} review")).unwrap();
     lg::preferences::invalidate();
 }
 
@@ -132,8 +130,8 @@ fn saving_writes_only_what_was_changed_to_the_chosen_scope() {
         }
     }
 
-    // A writing field saved from the hub leaves the commit prompt and review
-    // style to the files they are edited in.
+    // A writing field saved from the hub leaves the commit prompt to
+    // the file it is edited in.
     fresh_home(temp.path(), "home-writing");
     let repo = repository(&temp.path().join("writing"), &[]);
     work_in(&repo);
@@ -144,7 +142,6 @@ fn saving_writes_only_what_was_changed_to_the_chosen_scope() {
     let writing = lg::settings::load();
     assert_eq!(writing.pr_language, "German");
     assert_eq!(writing.commit_prompt, "my own prompt");
-    assert_eq!(writing.review_style, "my own prompt review");
 
     // The same through `lg config set`.
     fresh_home(temp.path(), "home-writing-cli");

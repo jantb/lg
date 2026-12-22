@@ -1,15 +1,11 @@
 //! Turning a finished answer into the text the task asked for.
 
-const REVIEW_CHAT_MAX_CHARS: usize = 12_000;
-
 /// How a task turns a model's finished answer into its result.
 pub type Finalizer = fn(&str) -> String;
 
 pub const COMMIT: Finalizer = |answer| crate::settings::subject_first(&finalize(answer));
 
 pub const CONVENTIONS: Finalizer = |answer| answer.trim().to_string();
-
-pub const REVIEW_CHAT: Finalizer = review_chat_answer;
 
 pub const CONFLICT_HUNK: Finalizer = finalize_conflict_hunk;
 
@@ -64,19 +60,6 @@ pub fn finalize(answer: &str) -> String {
     lines.join("\n")
 }
 
-fn review_chat_answer(answer: &str) -> String {
-    answer
-        .trim()
-        .trim_matches('"')
-        .lines()
-        .map(trim_outer_quotes_without_backticks)
-        .collect::<Vec<_>>()
-        .join("\n")
-        .chars()
-        .take(REVIEW_CHAT_MAX_CHARS)
-        .collect()
-}
-
 /// The merged lines the model wrote, with everything it wrapped them in taken
 /// off: a code fence, and the blank lines around them.
 ///
@@ -112,10 +95,6 @@ fn trim_outer_quotes(s: &str) -> &str {
         .trim_matches('`')
 }
 
-fn trim_outer_quotes_without_backticks(s: &str) -> &str {
-    s.trim().trim_matches('"').trim_matches('\'')
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -145,16 +124,6 @@ mod tests {
     #[test]
     fn a_conflict_resolution_without_a_fence_is_taken_as_written() {
         assert_eq!(finalize_conflict_hunk("CANNOT RESOLVE"), "CANNOT RESOLVE\n");
-    }
-
-    #[test]
-    fn a_review_that_talks_about_think_tags_is_kept_whole() {
-        let answer = "`strip_think_tags` drops text after an unterminated `<think>`, \
-                      so a reply cut off mid-reasoning loses its answer.";
-
-        let shown = REVIEW_CHAT(answer);
-
-        assert!(shown.contains("loses its answer"), "{shown}");
     }
 
     #[test]

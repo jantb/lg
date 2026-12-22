@@ -37,37 +37,6 @@ Examples:
 Staged changes:
 
 ";
-/// The style guide the review tasks measure a change against, when a checkout
-/// has not written one of its own.
-///
-/// It is deliberately about code in general rather than one stack: lg appends
-/// notes for each language a review touches (see `git::Language`), and a
-/// checkout that wants its own conventions drops a `review-style.md` next to
-/// its commit prompt, which replaces this verbatim and turns the language
-/// notes off.
-pub const REVIEW_STYLE_GUIDE: &str = "\
-Established repo style:
-- Immutable by default: prefer values that are set once, read-only collections, and copies over in-place mutation.
-- Names describe domain intent and behavior. Flag vague, misleading, or overly generic names and suggest a concrete replacement.
-- Code explains itself through names and structure. A comment is for the why the code cannot say; never ask for a comment or doc comment, and flag one that only restates the code.
-- Functions do one thing and stay short enough to read in one screen; extract helpers with names that say what they decide.
-- Functional and idiomatic: clear, condensed logic that reads top to bottom, built by composing small functions and types rather than by inheritance, in the language's current idioms rather than legacy patterns.
-- Dependencies are passed in (constructor or parameter injection), never reached for through globals, singletons, or service locators.
-- Layers stay honest: request handlers, controllers, adapters, and message consumers translate and validate; business rules live in the service or domain layer.
-- Errors carry context and are handled where something can be done about them; never swallow one silently.
-- Errors are typed: a custom error or exception type when one is needed, never a generic one, and errors report failure rather than drive ordinary control flow.
-- Prefer compile-time guarantees to runtime checks: types, exhaustive matches, non-null types, constructors that only build valid values.
-- Every case is handled, and the best handling makes the invalid case impossible to represent; flag missing branches, catch-all arms that hide new cases, and sentinel values standing in for absence.
-- No Yoda comparisons: the value comes first, never the constant (`Boolean.TRUE.equals(flag)`, `\"literal\".equals(name)`, `null == value`). Putting the constant first quietly treats null as false and hides that the value can be null; handle the null where it arises, or make it impossible.
-- Never order by time: wall-clock timestamps, created-at fields and file times are not a reliable order; use sequence numbers, versions or explicit links.
-- Side effects (I/O, messaging, time, randomness) sit at the edges so the rules in the middle can be tested without them.
-- Outgoing HTTP calls and messages forward the correlation id or trace context of the request that caused them, where the codebase has one, so a call can be traced end to end.
-- Model variants with sum types (sealed types, enums with data, discriminated unions) rather than flags and nullable fields.
-- Tests assert behavior a caller depends on, not the shape of the implementation; use as few mocks as possible, preferring small concrete fakes that can be stepped through in a debugger. Keep the suite small: tests do not overlap, and a test another already covers is folded into it and pruned. Prefer testing a unit with concrete fakes to a test that boots the whole application context (such as a Spring Boot test).
-- No parameterized tests, and no loop over a table of inputs inside one test either: a failure then names a row rather than a behaviour, and the case has to be pieced together from the table. Each test is one named case that reads on its own, top to bottom.
-- Generated code is never edited by hand.
-- Run the repo formatter and linter before declaring work done; the linter wins on formatting.";
-
 pub const DEFAULT_PUSH_REMOTE: &str = "origin";
 pub const BRANCH_MAIN: &str = "main";
 pub const BRANCH_DEV: &str = "develop";
@@ -192,31 +161,5 @@ pub const FILE_EVENT_DEBOUNCE_MS: u64 = 250;
 pub const FILE_EVENT_MAX_WAIT_MS: u64 = 1_000;
 pub const COMMIT_LIST_LIMIT: usize = 200;
 
-/// How much context one review task may send.
-///
-/// Bigger is not free. Every byte of it is read before the first token of the
-/// answer appears, and is paid for on every request that sends it. This
-/// sits well under what the model can hold on purpose: the limit worth tuning
-/// is the wait, not the window.
-///
-/// `LG_LLM_CONTEXT_BYTES` moves it, for a checkout whose diffs need more room
-/// or a machine that reads them faster.
-pub const DEFAULT_REVIEW_CONTEXT_BYTES: usize = 48_000;
-
-/// The context budget in force, honouring `LG_LLM_CONTEXT_BYTES`. A value that
-/// does not parse, or is too small to hold anything useful, leaves the default
-/// alone rather than crippling the review.
-pub fn review_context_bytes() -> usize {
-    // Read once: the builders ask for it per line of context, and the
-    // environment does not change under a running process.
-    static BYTES: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *BYTES.get_or_init(|| {
-        std::env::var("LG_LLM_CONTEXT_BYTES")
-            .ok()
-            .and_then(|raw| raw.trim().parse::<usize>().ok())
-            .filter(|bytes| *bytes >= 4_000)
-            .unwrap_or(DEFAULT_REVIEW_CONTEXT_BYTES)
-    })
-}
 pub const LEFT_COLUMN_WIDTH: u16 = 64;
 pub const DIFF_PAGE: u16 = 20;

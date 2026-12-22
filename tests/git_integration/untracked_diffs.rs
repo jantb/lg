@@ -31,23 +31,6 @@ fn an_untracked_file_under_lib_shows_and_stages_under_its_own_path() {
     assert_eq!(staged.trim(), "lib/bar.txt");
 }
 
-#[test]
-fn the_review_names_an_untracked_file_under_lib_by_its_own_path() {
-    let dir = thirty_lines_repo();
-    git_ok(dir.path(), &["checkout", "-b", "feature/lib"]);
-    fs::create_dir(dir.path().join("lib")).unwrap();
-    fs::write(dir.path().join("lib/bar.txt"), "see b/bar.txt\n").unwrap();
-
-    let _cwd = CwdGuard::new(dir.path());
-    let diff = lg::git::branch_diff_against_main().unwrap().diff;
-
-    assert!(
-        diff.contains("diff --git a/lib/bar.txt b/lib/bar.txt\n"),
-        "{diff}"
-    );
-    assert!(diff.contains("+see b/bar.txt\n"), "{diff}");
-}
-
 /// A build or an agent dropping a directory of new files must not make every
 /// refresh read all of them; the tracked change stays in view, and each new
 /// file still shows in full when it is the one selected.

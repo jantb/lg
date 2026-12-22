@@ -8,15 +8,15 @@ fn parse(toml_text: &str) -> std::result::Result<Preferences, String> {
 }
 
 #[test]
-fn a_file_that_still_sets_the_retired_commit_limits_reads_and_saves_without_them() {
-    let text =
-        "version = 1\n[writing]\nlanguage = \"Norwegian\"\nsubject_max = 72\nbody_lines = 8\n";
-    let prefs = parse(text).expect("the retired limits are not an error");
+fn a_file_that_still_sets_retired_writing_settings_reads_and_saves_without_them() {
+    let text = "version = 1\n[writing]\nlanguage = \"Norwegian\"\nsubject_max = 72\nbody_lines = 8\nreview_style = \"- No unwrap.\"\n";
+    let prefs = parse(text).expect("retired settings are not an error");
     assert_eq!(prefs.writing.language, "Norwegian");
     let rewritten = toml::to_string_pretty(&parse_patch(text).unwrap()).unwrap();
     assert!(rewritten.contains("Norwegian"), "{rewritten}");
     assert!(!rewritten.contains("subject_max"), "{rewritten}");
     assert!(!rewritten.contains("body_lines"), "{rewritten}");
+    assert!(!rewritten.contains("review_style"), "{rewritten}");
 }
 
 #[test]

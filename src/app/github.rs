@@ -40,20 +40,6 @@ impl App {
                     crate::github::review(number, verdict, &body)
                 });
             }
-            GitHubAction::SubmitReview {
-                number,
-                commit,
-                event,
-                body,
-                comments,
-            } => {
-                spawn_operation(
-                    state,
-                    "submitting review",
-                    OperationKind::SubmitReview,
-                    move || crate::github::submit_review(number, &commit, event, &body, &comments),
-                );
-            }
             GitHubAction::Comment { number, body } => {
                 spawn_operation(state, "commenting", OperationKind::GitHub, move || {
                     crate::github::comment(number, &body)
@@ -127,7 +113,7 @@ impl App {
                 Ok(()) => state.set_status(format!("opened {url}"), false),
                 Err(err) => state.set_status(format!("{err:#}"), true),
             },
-            GitHubAction::ReviewInCheckout { dir, number } => {
+            GitHubAction::ShowInCheckout { dir, number } => {
                 if crate::git::active_repo().as_deref() != Some(dir.as_path()) {
                     let label = dir
                         .file_name()
@@ -135,7 +121,7 @@ impl App {
                         .unwrap_or_else(|| dir.to_string_lossy().into_owned());
                     self.switch_to_repository(&dir, &label);
                 }
-                crate::panel::github::inbox::start_review(&mut self.state, number);
+                crate::panel::github::inbox::show_pull_request(&mut self.state, number);
             }
         }
     }
@@ -146,10 +132,6 @@ impl App {
             OperationKind::GitHub | OperationKind::OpenPullRequest => {
                 crate::panel::github::issues::after_answer(&mut self.state, succeeded);
                 crate::panel::github::after_action(&mut self.state)
-            }
-            OperationKind::SubmitReview => {
-                crate::panel::guided::after_submit(&mut self.state, succeeded);
-                crate::panel::github::after_action(&mut self.state);
             }
             OperationKind::Clone => {
                 let Some(dir) = self.state.github.clone_target.take() else {

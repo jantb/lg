@@ -27,7 +27,7 @@ Tests use Rust's built-in test framework plus `tempfile` for hermetic repositori
 
 ## Commit & Pull Request Guidelines
 
-Commits follow Conventional Commits with a scope: `feat(scope): ...`, `fix(scope): ...`, `refactor(scope): ...`, for example `feat(review): add guided review and claude provider`. Keep the subject short, lowercase and imperative. Pull requests should describe the user-facing change, list verification commands run, link related issues, and include terminal screenshots or recordings for TUI layout changes.
+Commits follow Conventional Commits with a scope: `feat(scope): ...`, `fix(scope): ...`, `refactor(scope): ...`, for example `feat(github): show review threads with unresolved counts`. Keep the subject short, lowercase and imperative. Pull requests should describe the user-facing change, list verification commands run, link related issues, and include terminal screenshots or recordings for TUI layout changes.
 
 ## Agent-Specific Instructions
 

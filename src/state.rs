@@ -184,7 +184,6 @@ pub struct AppState {
     pub settings_derived_language: bool,
     pub settings_derived_shape: bool,
     pub settings_prompt_is_custom: bool,
-    pub settings_review_style_is_custom: bool,
     pub settings_dir: String,
     pub repo_root: Option<String>,
     pub workspace_root: Option<String>,
@@ -213,9 +212,6 @@ pub struct AppState {
     pub commands: crate::panel::commands::Commands,
     pub settings_hub: crate::panel::settings::Settings,
     pub github: crate::panel::github::GitHub,
-    /// The guided review under way, kept while it is not on screen so that
-    /// coming back resumes it.
-    pub guided: Option<Box<crate::panel::guided::Guided>>,
     pub agent_profiles: Vec<crate::preferences::Agent>,
     pub pending_action: Option<PendingAction>,
     pub confirm: Option<ConfirmPrompt>,
@@ -264,14 +260,6 @@ pub struct AppState {
 
     pub left_column_width: Option<u16>,
     pub column_drag_active: bool,
-    /// The guided review's step list as wide as it was dragged, kept for
-    /// the next review in this session.
-    pub guided_list_width: Option<u16>,
-    pub guided_list_drag_active: bool,
-    /// The guided review's Claude chat as wide as it was dragged or sized,
-    /// kept for the next review in this session.
-    pub guided_chat_width: Option<u16>,
-    pub guided_chat_drag_active: bool,
     pub left_panel_heights: Option<crate::ui::LeftPanelHeights>,
     pub row_drag_active: Option<(usize, usize)>,
     /// Text being selected with the mouse, or just selected and not yet copied.
@@ -393,7 +381,6 @@ impl AppState {
             settings_derived_language: false,
             settings_derived_shape: false,
             settings_prompt_is_custom: false,
-            settings_review_style_is_custom: false,
             settings_dir: String::new(),
             repo_root: None,
             workspace_root: None,
@@ -414,7 +401,6 @@ impl AppState {
             commands: Default::default(),
             settings_hub: Default::default(),
             github: Default::default(),
-            guided: None,
             agent_profiles: Vec::new(),
             pending_action: None,
             confirm: None,
@@ -446,10 +432,6 @@ impl AppState {
 
             left_column_width: None,
             column_drag_active: false,
-            guided_list_width: None,
-            guided_list_drag_active: false,
-            guided_chat_width: None,
-            guided_chat_drag_active: false,
             left_panel_heights: None,
             row_drag_active: None,
             selection: None,

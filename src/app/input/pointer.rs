@@ -82,10 +82,6 @@ pub(super) fn handle_modal_mouse(state: &mut AppState, area: Rect, m: &MouseEven
             // Each of these hit-tests against the layout it draws; a modal
             // with nothing to click or scroll takes the event and does nothing.
             let handled = match modal {
-                Modal::GuidedReview => {
-                    panel::guided::handle_mouse(state, area, m);
-                    Ok(())
-                }
                 Modal::Commands => {
                     panel::commands::handle_mouse(state, area, m);
                     Ok(())

@@ -65,11 +65,6 @@ const SPECIAL: &[(&str, &str, bool)] = &[
         false,
     ),
     ("Create a pull request for the current branch", "N", true),
-    (
-        "Guided review \u{2014} walk the branch (or, on main, what is not pushed) file by file",
-        "R",
-        true,
-    ),
     ("Commit staged changes", "c", true),
     ("Fetch remote updates", "f", true),
     ("Push current branch", "P", true),

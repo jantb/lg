@@ -315,7 +315,11 @@ pub(super) fn read_patch(path: &Path) -> Result<serde_json::Value> {
 
 /// Settings lg once had and has dropped. A file that still sets them reads as
 /// if it did not, and the next save writes it back without them.
-const RETIRED: [(&str, &str); 2] = [("writing", "subject_max"), ("writing", "body_lines")];
+const RETIRED: [(&str, &str); 3] = [
+    ("writing", "subject_max"),
+    ("writing", "body_lines"),
+    ("writing", "review_style"),
+];
 
 pub(super) fn parse_patch(text: &str) -> Result<serde_json::Value> {
     let value: toml::Value = toml::from_str(text).context("invalid TOML")?;

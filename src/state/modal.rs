@@ -142,8 +142,6 @@ pub enum Modal {
     DeleteBranch,
     Worktree,
     ConfirmDestructive,
-    /// A branch or pull request walked one hunk at a time.
-    GuidedReview,
     /// The stash: its entries, and a new one being named.
     Stash,
     /// The whole of the last error, which the status bar had to cut short.
@@ -297,10 +295,6 @@ pub enum PendingAction {
     },
     Promote(crate::git::environments::PromotionPreview),
     GenerateMessage,
-    /// `focus` gives it the keyboard; opened beside a new review it waits.
-    GuidedChat {
-        focus: bool,
-    },
     /// Start the Claude chat beside a pull request's conversations, handed
     /// the one selected.
     ThreadsChat,
@@ -335,7 +329,6 @@ pub enum PendingAction {
     },
     ClearSettings,
     EditCommitPrompt,
-    EditReviewStyle,
     /// Commit what is staged as a replacement for the last commit.
     AmendCommit,
     /// Stage, unstage or discard one hunk of the diff pane.
@@ -481,14 +474,6 @@ pub enum GitHubAction {
         number: u64,
         body: String,
     },
-    /// One review with inline comments, from a guided review's notes.
-    SubmitReview {
-        number: u64,
-        commit: String,
-        event: crate::github::ReviewEvent,
-        body: String,
-        comments: Vec<crate::github::LineComment>,
-    },
     Merge {
         number: u64,
         method: crate::github::MergeMethod,
@@ -526,9 +511,9 @@ pub enum GitHubAction {
     OpenInBrowser {
         url: String,
     },
-    /// Point lg at `dir`, when it is not already, and open a guided review of
+    /// Point lg at `dir`, when it is not already, and show the conversations of
     /// pull request `number` there.
-    ReviewInCheckout {
+    ShowInCheckout {
         dir: std::path::PathBuf,
         number: u64,
     },

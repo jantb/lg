@@ -149,12 +149,8 @@ pub(super) fn dispatch_key<H: AppHost>(host: &mut H, k: KeyEvent) -> Result<()> 
         crate::app::session::forward_key(host.state_mut(), k);
         return Ok(());
     }
-    // Ctrl-C in the review's chat interrupts Claude rather than quitting lg.
-    if panel::guided::chat_has_keyboard(host.state()) {
-        panel::guided::handle_key(host.state_mut(), k)?;
-        return Ok(());
-    }
-    // And in the chat beside a pull request's conversations.
+    // Ctrl-C in the chat beside a pull request's conversations interrupts
+    // Claude rather than quitting lg.
     if panel::github::threads_chat_has_keyboard(host.state()) {
         panel::github::handle_key(host.state_mut(), k)?;
         return Ok(());
@@ -241,23 +237,6 @@ pub(super) fn dispatch_key<H: AppHost>(host: &mut H, k: KeyEvent) -> Result<()> 
         Modal::StatusDetails => {
             let area = host.area()?;
             panel::details::handle_key(host.state_mut(), k, area)?;
-            return Ok(());
-        }
-        Modal::GuidedReview => {
-            let typing = host
-                .state()
-                .guided
-                .as_ref()
-                .is_some_and(|guided| guided.typing());
-            if k.code == KeyCode::Char('?') && !typing {
-                let area = host.area()?;
-                let state = host.state_mut();
-                state.help_return = Modal::GuidedReview;
-                state.modal = Modal::Help;
-                state.help_offset = panel::help::open_offset(state, area);
-                return Ok(());
-            }
-            panel::guided::handle_key(host.state_mut(), k)?;
             return Ok(());
         }
         Modal::None => {}
@@ -463,10 +442,6 @@ pub(super) fn dispatch_key<H: AppHost>(host: &mut H, k: KeyEvent) -> Result<()> 
                 return Ok(());
             }
             spawn_push(host.state_mut());
-            return Ok(());
-        }
-        KeyCode::Char('R') => {
-            panel::guided::open_branch(host.state_mut());
             return Ok(());
         }
         _ => {}

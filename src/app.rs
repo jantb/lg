@@ -38,7 +38,6 @@ mod conflict_editor;
 mod footer;
 mod frame;
 mod github;
-mod guided_chat;
 mod header;
 mod input;
 mod jobs;
@@ -398,7 +397,6 @@ impl App {
                             if !crate::panel::settings::handle_paste(&mut self.state, &text)
                                 && !crate::panel::conflict::handle_paste(&mut self.state, &text)
                                 && !crate::panel::github::handle_paste(&mut self.state, &text)
-                                && !crate::panel::guided::handle_paste(&mut self.state, &text)
                             {
                                 session::forward_paste(&mut self.state, &text);
                             }
@@ -414,7 +412,6 @@ impl App {
                 if screen_may_change {
                     clock.input();
                     if self.state.session_input_active()
-                        || crate::panel::guided::chat_has_keyboard(&self.state)
                         || crate::panel::github::threads_chat_has_keyboard(&self.state)
                     {
                         // What was typed echoes back in a moment.

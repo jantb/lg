@@ -710,8 +710,7 @@ fn refresh_scope_after(state: &AppState, kind: OperationKind) -> RefreshScope {
         OperationKind::Commit
         | OperationKind::MergeUpstream
         | OperationKind::GitHub
-        | OperationKind::OpenPullRequest
-        | OperationKind::SubmitReview => RefreshScope::Repository,
+        | OperationKind::OpenPullRequest => RefreshScope::Repository,
         // Worktrees are added, removed and landed as working-tree operations,
         // and a clone lands beside this checkout: the workspace scan is what
         // finds either.
@@ -962,7 +961,6 @@ mod tests {
             OperationKind::WorkingTree,
             OperationKind::GitHub,
             OperationKind::OpenPullRequest,
-            OperationKind::SubmitReview,
             OperationKind::Clone,
         ] {
             assert!(
