@@ -378,3 +378,21 @@ fn undo_brings_back_a_submodule_whose_folder_is_still_there() {
     assert_eq!(subjects(dir)[0], "add sub");
     assert_eq!(read(dir, "sub/one"), "edited inside\n");
 }
+
+#[test]
+fn an_ignored_file_is_kept_where_a_folder_still_partly_tracked_was() {
+    let dir = four_commits();
+    let dir = dir.path();
+    fs::create_dir(dir.join("out")).unwrap();
+    write(dir, "out/log", "log\n");
+    write(dir, "out/kept", "kept\n");
+    commit_all(dir, "track a folder");
+    git_ok(dir, &["rm", "-q", "out/log"]);
+    write(dir, ".gitignore", "out\n");
+    commit_all(dir, "drop the log");
+    fs::remove_dir_all(dir.join("out")).unwrap();
+    write(dir, "out", "only here\n");
+    assert!(undo_latest(dir, UndoFiles::GoBack).is_err());
+    assert!(with_repo(dir, || lg::git::drop_commit(&sha(dir, "HEAD"))).is_err());
+    assert_eq!(read(dir, "out"), "only here\n");
+}

@@ -153,15 +153,18 @@ fn untracked_in_the_way(sha: &str) -> Result<Option<String>> {
 fn is_tracked_only(root: &std::path::Path, path: &str) -> Result<bool> {
     let pathspec = format!(":(top,literal,icase){path}");
     let is_folder = std::fs::symlink_metadata(root.join(path))?.is_dir();
-    let listed = |which: &str| -> Result<bool> {
-        let out = run(&["ls-files", which, "-z", "--", &pathspec])?;
-        Ok(!out.stdout.is_empty())
-    };
+    let which = if is_folder { "--others" } else { "--cached" };
+    let out = run(&["ls-files", which, "-z", "--", &pathspec])?;
     if is_folder {
-        Ok(!listed("--others")?)
-    } else {
-        listed("--cached")
+        return Ok(out.stdout.is_empty());
     }
+    // The pathspec takes in what is tracked below a folder of that name too,
+    // which says nothing about a file standing where the folder was.
+    let depth = |path: &[u8]| path.iter().filter(|byte| **byte == b'/').count();
+    Ok(out
+        .stdout
+        .split(|byte| *byte == 0)
+        .any(|entry| !entry.is_empty() && depth(entry) == depth(path.as_bytes())))
 }
 
 /// Whether what is at `path` already is what `sha` has there, so that nothing

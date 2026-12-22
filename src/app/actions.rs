@@ -503,7 +503,7 @@ impl App {
         })
     }
 
-    /// Same, with `effect` to show once it has succeeded. An operation turned
+    /// [`Self::replay_commit`] with `effect` to show once it has succeeded. An operation turned
     /// away because another is running leaves that one's effect alone.
     fn replay_shown<F>(
         &mut self,
