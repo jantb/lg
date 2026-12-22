@@ -198,18 +198,38 @@ impl Sides {
     /// nowhere to write markers: a side deleted it, or it is binary or a link.
     fn is_all_or_nothing(&self, root: &Path, path: &str) -> Result<bool> {
         let file = root.join(path);
-        // Renamed apart by both sides, a file can be missing a side and have
-        // been merged all the same.
-        if holds_a_conflict(&file)? {
+        if self
+            .present()
+            .any(|(mode, _)| mode == "120000" || mode == SUBMODULE)
+            || std::fs::read(&file).is_ok_and(|bytes| bytes.contains(&0))
+            || is_never_merged(root, path)?
+        {
+            return Ok(true);
+        }
+        if self.ours.is_some() && self.theirs.is_some() {
             return Ok(false);
         }
-        Ok(self.ours.is_none()
-            || self.theirs.is_none()
-            || self
-                .present()
-                .any(|(mode, _)| mode == "120000" || mode == SUBMODULE)
-            || std::fs::read(&file).is_ok_and(|bytes| bytes.contains(&0))
-            || is_never_merged(root, path)?)
+        // Renamed apart by both sides, a file can be missing a side and have
+        // been merged all the same. Markers in a text one side committed just
+        // so are part of the text.
+        Ok(!holds_a_conflict(&file)? || self.is_as_committed(root, path))
+    }
+
+    /// Whether the only side there is has the file as its own commit has it.
+    fn is_as_committed(&self, root: &Path, path: &str) -> bool {
+        let (head, side) = match (&self.ours, &self.theirs) {
+            (Some(ours), None) => (Some("HEAD"), ours),
+            (None, Some(theirs)) => (crate::git::with_repo(root, their_head), theirs),
+            _ => return false,
+        };
+        head.and_then(|head| {
+            run_in_dir(
+                root,
+                &["rev-parse", "-q", "--verify", &format!("{head}:{path}")],
+            )
+            .ok()
+        })
+        .is_some_and(|out| String::from_utf8_lossy(&out.stdout).trim() == side.1)
     }
 }
 
@@ -253,8 +273,7 @@ fn awaits_a_side(root: &Path, path: &str) -> Result<bool> {
         return Ok(false);
     };
     if mode == SUBMODULE {
-        let both = sides.present().count() == 2;
-        return Ok(both && submodule_head(&file).is_none_or(|head| head == *object));
+        return Ok(submodule_head(&file).is_none_or(|head| head == *object));
     }
     crate::git::overwrite::is_object(root, path, mode, object)
 }
@@ -454,9 +473,17 @@ fn finish_conflict(followup: Followup<'_>) -> Result<String> {
 
     let mut out;
     if git_path_exists("rebase-merge")? || git_path_exists("rebase-apply")? {
+        if rebase_stopped_on_a_pick()? {
+            commit_with_message_of("REBASE_HEAD")?;
+        }
         out = run_combined(&["rebase", "--continue"])?;
     } else if git_path_exists("CHERRY_PICK_HEAD")? {
-        out = run_combined(&["cherry-pick", "--continue"])?;
+        let committed = commit_with_message_of("CHERRY_PICK_HEAD")?;
+        out = match committed {
+            // Without more commits to pick that was all of it.
+            Some(done) if !git_path_exists("sequencer")? => done,
+            _ => run_combined(&["cherry-pick", "--continue"])?,
+        };
     } else if git_path_exists("REVERT_HEAD")? {
         out = run_combined(&["revert", "--continue"])?;
     } else if git_path_exists("MERGE_HEAD")? {
@@ -503,6 +530,37 @@ fn finish_conflict(followup: Followup<'_>) -> Result<String> {
     }
 
     Ok(out)
+}
+
+/// Commit what is staged as the commit `head`, when its message has lines git
+/// would take for comments: going on with a rebase or a cherry-pick drops
+/// those, and a subject like `#12 fix` with them.
+fn commit_with_message_of(head: &str) -> Result<Option<String>> {
+    let message = run(&["log", "-1", "--format=%B", head])?;
+    let has_comment = String::from_utf8_lossy(&message.stdout)
+        .lines()
+        .any(|line| line.starts_with('#'));
+    if !has_comment || !crate::git::has_staged_changes()? {
+        return Ok(None);
+    }
+    // The commit went through the hooks when it was made, and git does not
+    // ask them again when it goes on by itself.
+    run_combined(&["commit", "--no-verify", "-C", head]).map(Some)
+}
+
+/// Whether the rebase in progress stopped on a commit it only moves. One it
+/// folds into another or rewords gets a message of its own.
+fn rebase_stopped_on_a_pick() -> Result<bool> {
+    let done = run(&[
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-path",
+        "rebase-merge/done",
+    ])?;
+    let done = String::from_utf8_lossy(&done.stdout).trim().to_string();
+    let steps = std::fs::read_to_string(done).unwrap_or_default();
+    let last = steps.lines().rfind(|line| !line.trim().is_empty());
+    Ok(last.is_some_and(|step| step.starts_with("pick ") || step.starts_with("p ")))
 }
 
 /// Merge `origin/<merge_branch>` into `push_branch`, when the flow got no

@@ -829,3 +829,116 @@ fn commit_all_with(dir: &Path, name: &str) {
     write(dir, name, name);
     commit_all(dir, name);
 }
+
+/// Git takes a line that starts with # for a comment when it goes on after a
+/// conflict, and an issue number is a common way to start a subject.
+#[test]
+fn a_subject_that_starts_with_a_hash_survives_a_conflict() {
+    for op in ["rebase", "cherry-pick"] {
+        let dir = repo();
+        let at = dir.path();
+        git_ok(at, &["checkout", "-b", "topic"]);
+        write(at, "notes.txt", "topic\n");
+        git_ok(at, &["commit", "-am", "#12 fix\n\nbody"]);
+        commit(at, "later", "later\n");
+        git_ok(at, &["checkout", "main"]);
+        commit(at, "notes.txt", "main\n");
+        if op == "rebase" {
+            git_ok(at, &["checkout", "topic"]);
+            assert!(!git(at, &["rebase", "main"]).status.success());
+        } else {
+            assert!(
+                !git(at, &["cherry-pick", "topic~1", "topic"])
+                    .status
+                    .success()
+            );
+        }
+        write(at, "notes.txt", "both\n");
+        finish(at).unwrap();
+        assert_eq!(
+            stdout_of(at, &["log", "--format=%s", "-3"]),
+            "later\n#12 fix\nnotes.txt\n",
+            "{op}"
+        );
+        assert_eq!(
+            stdout_of(at, &["log", "-1", "--format=%b", "HEAD~1"]).trim(),
+            "body"
+        );
+        assert_eq!(stdout_of(at, &["show", "HEAD:notes.txt"]), "both\n");
+        assert_eq!(stdout_of(at, &["status", "--porcelain"]), "");
+    }
+}
+
+#[test]
+fn a_submodule_only_one_side_deleted_waits_for_a_side_to_be_taken() {
+    use lg::git::ConflictSide;
+    for deleted_here in [true, false] {
+        for side in [ConflictSide::Ours, ConflictSide::Theirs] {
+            let library = repo();
+            let dir = repo();
+            let at = dir.path();
+            let url = library.path().to_str().unwrap();
+            git_ok(
+                at,
+                &[
+                    "-c",
+                    "protocol.file.allow=always",
+                    "submodule",
+                    "add",
+                    url,
+                    "sub",
+                ],
+            );
+            commit_all(at, "sub");
+            let sub = at.join("sub");
+            git_ok(at, &["checkout", "-b", "moved"]);
+            commit_all_with(&sub, "news");
+            commit_all(at, "moved");
+            git_ok(at, &["checkout", "-b", "deleted", "main"]);
+            git_ok(at, &["submodule", "update"]);
+            git_ok(at, &["rm", "sub"]);
+            git_ok(at, &["commit", "-m", "deleted"]);
+            let (here, there) = if deleted_here {
+                ("deleted", "moved")
+            } else {
+                ("moved", "deleted")
+            };
+            git_ok(at, &["checkout", here]);
+            if !deleted_here {
+                git_ok(at, &["submodule", "update"]);
+            }
+            assert!(!git(at, &["merge", there]).status.success());
+
+            let waiting = finish(at).unwrap_err().to_string();
+            assert!(
+                waiting.contains("sub") && waiting.contains("press 1"),
+                "{waiting}"
+            );
+            with_repo(at, || lg::git::take_conflict_side("sub", side)).unwrap();
+            finish(at).unwrap();
+            let kept = deleted_here == (side == ConflictSide::Theirs);
+            let tracked = stdout_of(at, &["ls-tree", "--name-only", "HEAD"]);
+            assert_eq!(tracked.lines().any(|name| name == "sub"), kept);
+        }
+    }
+}
+
+#[test]
+fn a_deleted_file_about_conflicts_can_be_settled_either_way() {
+    use lg::git::ConflictSide;
+    let about = "How a conflict looks:\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> other\n";
+    for (side, kept) in [(ConflictSide::Ours, false), (ConflictSide::Theirs, true)] {
+        let dir = repo();
+        let at = dir.path();
+        git_ok(at, &["checkout", "-b", "other"]);
+        commit(at, "notes.txt", about);
+        git_ok(at, &["checkout", "main"]);
+        git_ok(at, &["rm", "notes.txt"]);
+        git_ok(at, &["commit", "-m", "delete"]);
+        assert!(!git(at, &["merge", "other"]).status.success());
+        assert!(finish(at).is_err());
+        with_repo(at, || lg::git::take_conflict_side("notes.txt", side)).unwrap();
+        finish(at).unwrap();
+        assert_eq!(at.join("notes.txt").exists(), kept);
+    }
+}
