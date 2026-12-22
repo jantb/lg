@@ -396,3 +396,16 @@ fn an_ignored_file_is_kept_where_a_folder_still_partly_tracked_was() {
     assert!(with_repo(dir, || lg::git::drop_commit(&sha(dir, "HEAD"))).is_err());
     assert_eq!(read(dir, "out"), "only here\n");
 }
+
+#[test]
+fn undo_leaves_a_file_announced_to_git_announced() {
+    let dir = four_commits();
+    let dir = dir.path();
+    write(dir, "soon", "not yet\n");
+    git_ok(dir, &["add", "-N", "soon"]);
+    let before = stdout_of(dir, &["status", "--porcelain"]);
+    undo_latest(dir, UndoFiles::GoBack).unwrap();
+    assert_eq!(subjects(dir)[0], "three");
+    assert_eq!(stdout_of(dir, &["status", "--porcelain"]), before);
+    assert_eq!(read(dir, "soon"), "not yet\n");
+}

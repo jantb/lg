@@ -170,9 +170,17 @@ pub fn apply_hunk(op: HunkOp, shown: &ShownHunk) -> Result<String> {
         };
     }
     let (current, index) = current_hunk(shown)?;
-    let patch = current
-        .hunk_patch(index, op.base())
-        .ok_or_else(|| anyhow::anyhow!("hunk {index} of {path} has no patch"))?;
+    // Only a file that comes or goes with the hunk needs its header along: a
+    // rename or a new mode is a change of its own, which the hunk leaves be.
+    let patch = if current.is_new || current.is_deleted {
+        current.hunk_patch(index, op.base())
+    } else {
+        current
+            .hunks
+            .get(index)
+            .map(|hunk| current.partial_patch(hunk, op.base()))
+    }
+    .ok_or_else(|| anyhow::anyhow!("hunk {index} of {path} has no patch"))?;
     run_patch(op, path, &patch)?;
     let at = shown.hunk.new_start.max(shown.hunk.old_start);
     Ok(format!("{} hunk at {path}:{at}", op.done()))

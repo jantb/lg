@@ -140,8 +140,9 @@ impl FilePatch {
         Some(self.patch_of(&hunk.placed_on(base)))
     }
 
-    /// `hunk`, some of the changes of one of this file's, as a patch to the
-    /// `base` side of a file that is there before and after it: part of what adds or deletes a file does neither.
+    /// `hunk`, all or some of the changes of one of this file's, as a patch to
+    /// the `base` side of a file that is there before and after it: part of
+    /// what adds or deletes a file does neither.
     pub fn partial_patch(&self, hunk: &Hunk, base: Base) -> String {
         FilePatch {
             old_path: self.path().to_string(),

@@ -503,3 +503,29 @@ fn every_hunk_goes_where_the_diff_says_with_any_amount_of_context() {
         }
     }
 }
+
+#[test]
+fn unstaging_a_hunk_of_a_renamed_file_keeps_the_rename() {
+    use lg::git::hunk::{HunkOp, HunkSide, apply_hunk};
+    let dir = thirty_lines_repo();
+    let dir = dir.path();
+    git_ok(dir, &["mv", "notes.txt", "moved.txt"]);
+    let edited = fs::read_to_string(dir.join("moved.txt"))
+        .unwrap()
+        .replace("line 2\n", "line two\n")
+        .replace("line 28\n", "line twenty-eight\n");
+    fs::write(dir.join("moved.txt"), &edited).unwrap();
+    stage_in(dir, "moved.txt");
+
+    let text = lg::git::with_repo(dir, lg::git::all_diffs).unwrap();
+    let staged = side_hunks(&lg::git::hunk::shown_hunks(&text, true), HunkSide::Staged);
+    assert_eq!(staged[0].old_path, "notes.txt", "shown as a rename");
+    lg::git::with_repo(dir, || apply_hunk(HunkOp::Unstage, &staged[0])).unwrap();
+
+    let index = index_text(dir, "moved.txt");
+    assert!(index.contains("line 2\n"), "{index}");
+    assert!(index.contains("line twenty-eight\n"), "{index}");
+    let tracked = stdout_of(dir, &["ls-files"]);
+    assert!(!tracked.contains("notes.txt"), "{tracked}");
+    assert_eq!(fs::read_to_string(dir.join("moved.txt")).unwrap(), edited);
+}

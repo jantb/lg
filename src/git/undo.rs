@@ -110,7 +110,34 @@ pub(super) fn reset_keeping_edits(sha: &str, what: &str) -> Result<()> {
     if let Some(path) = untracked_in_the_way(sha)? {
         anyhow::bail!("{path} is not tracked now and would be overwritten; move it away first");
     }
-    reset("--keep", sha, what)
+    let announced = announced_files()?;
+    reset("--keep", sha, what)?;
+    announce_again(&announced)
+}
+
+/// The files `git add -N` has told git to expect, which a reset forgets.
+fn announced_files() -> Result<Vec<String>> {
+    let out = run(&[
+        "diff",
+        "--name-only",
+        "--no-renames",
+        "--diff-filter=A",
+        "-z",
+    ])?;
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .split_terminator('\0')
+        .map(|path| format!(":(top,literal){path}"))
+        .collect())
+}
+
+fn announce_again(pathspecs: &[String]) -> Result<()> {
+    if pathspecs.is_empty() {
+        return Ok(());
+    }
+    let mut args = vec!["add", "--intent-to-add", "--force", "--"];
+    args.extend(pathspecs.iter().map(String::as_str));
+    run(&args)?;
+    Ok(())
 }
 
 /// A file git does not track that going to `sha` would write over. Git itself
