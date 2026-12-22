@@ -3,7 +3,6 @@ use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
-use sysinfo::System;
 
 use crate::config::global::global_terrarium_dir;
 use crate::error::{Result, TerrariumError};
@@ -93,16 +92,19 @@ fn save_raw(file: &InstancesFile) -> Result<()> {
     Ok(())
 }
 
-fn is_pid_alive(sys: &System, pid: u32) -> bool {
-    sys.process(sysinfo::Pid::from_u32(pid)).is_some()
+fn is_pid_alive(pid: u32) -> bool {
+    use nix::{errno::Errno, sys::signal::kill, unistd::Pid};
+    // Zero and below name process groups rather than one process.
+    match i32::try_from(pid) {
+        Ok(pid) if pid > 0 => !matches!(kill(Pid::from_raw(pid), None), Err(Errno::ESRCH)),
+        _ => false,
+    }
 }
 
 fn prune_dead(instances: Vec<InstanceRecord>) -> Vec<InstanceRecord> {
-    let mut sys = System::new();
-    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
     instances
         .into_iter()
-        .filter(|i| is_pid_alive(&sys, i.pid))
+        .filter(|i| is_pid_alive(i.pid))
         .collect()
 }
 
