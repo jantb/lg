@@ -84,15 +84,7 @@ pub(super) fn handle(state: &mut AppState, key: KeyEvent) -> Result<()> {
     // Only the very next key can confirm stopping a busy session.
     let armed = hub.session_armed.take();
     if hub.searching {
-        match key.code {
-            KeyCode::Esc | KeyCode::Enter => hub.searching = false,
-            KeyCode::Backspace => {
-                hub.query.pop();
-            }
-            KeyCode::Char(c) => hub.query.push(c),
-            _ => {}
-        }
-        hub.selected = 0;
+        search_key(hub, key);
         return Ok(());
     }
     // Ctrl-L opens the model modal from inside a field too, where a plain
@@ -101,38 +93,7 @@ pub(super) fn handle(state: &mut AppState, key: KeyEvent) -> Result<()> {
         && key.code == KeyCode::Char('l')
         && matches!(hub.current_category(), Category::Writing | Category::Models);
     if hub.editing && !(ctrl && key.code == KeyCode::Char('s')) && !model_modal {
-        let picking = picking(hub);
-        match key.code {
-            KeyCode::Esc => hub.editing = false,
-            KeyCode::Down | KeyCode::Up if picking => {
-                move_choice(hub, key.code == KeyCode::Down);
-                return Ok(());
-            }
-            KeyCode::Enter if key.modifiers.contains(KeyModifiers::SHIFT) => {
-                hub.input.insert_char('\n');
-            }
-            KeyCode::Enter => commit_edit(hub)?,
-            KeyCode::Char('u') if ctrl => {
-                hub.input.clear();
-                hub.choice = None;
-                hub.typed = true;
-            }
-            // The carried-over branch name is a suggestion; typing replaces
-            // it rather than appending to it.
-            KeyCode::Char(_) if !ctrl && picking && !hub.typed => {
-                hub.input.clear();
-                hub.input.edit_key(key);
-                hub.choice = None;
-                hub.typed = true;
-            }
-            _ => {
-                if hub.input.edit_key(key) == Edit::Changed {
-                    hub.choice = None;
-                    hub.typed = true;
-                }
-            }
-        }
-        return Ok(());
+        return edit_key(hub, key);
     }
     match key.code {
         KeyCode::Esc => {
@@ -191,115 +152,9 @@ pub(super) fn handle(state: &mut AppState, key: KeyEvent) -> Result<()> {
         KeyCode::Home => hub.selected = 0,
         KeyCode::End => move_selection(state, true, usize::MAX / 2),
         KeyCode::Enter => start_edit(hub),
-        KeyCode::Char('l') if model_modal => {
-            // A field opened but not typed in has nothing to lose.
-            if hub.editing && !hub.typed {
-                hub.editing = false;
-            }
-            if hub.dirty() {
-                hub.notify(
-                    NoticeKind::Warning,
-                    "Save or discard edits before opening the model modal.",
-                );
-            } else {
-                let writing = hub.current_category() == Category::Writing;
-                crate::app::open_model_modal(state);
-                // From Writing the key promises the style read off history.
-                if writing {
-                    crate::app::derive_repo_settings(state);
-                }
-            }
-        }
-        KeyCode::Char('s') if ctrl => {
-            if hub.editing {
-                commit_edit(hub)?;
-            }
-            if hub.current_category() == Category::Sessions {
-                for row in hub.draft.as_array().context("sessions")? {
-                    let id = state
-                        .sessions
-                        .iter()
-                        .find(|s| Some(s.id.to_string().as_str()) == row["id"].as_str())
-                        .map(|s| s.id);
-                    if let Some(id) = id {
-                        state
-                            .sessions
-                            .rename(id, row["label"].as_str().unwrap_or_default())?;
-                    }
-                }
-            } else if hub.current_category() == Category::Identity {
-                let name = hub.draft["name"].as_str().unwrap_or_default();
-                let email = hub.draft["email"].as_str().unwrap_or_default();
-                match hub.draft["scope"].as_str() {
-                    Some("Repository") => crate::git::set_local_author(name, email)?,
-                    Some("Folder") => crate::git::set_subtree_author(
-                        hub.draft["folder"].as_str().unwrap_or_default(),
-                        name,
-                        email,
-                    )?,
-                    _ => anyhow::bail!("Identity scope must be Repository or Folder"),
-                }
-            } else if hub.current_category() == Category::Sandbox
-                && hub.draft.get("profile").is_some()
-            {
-                crate::terrarium::save_profile(hub.draft["profile"].as_str().unwrap_or_default())?;
-            } else if let Some(changes) = preferences::changed_parts(&hub.original, &hub.draft) {
-                if hub.scope == Scope::Folder {
-                    preferences::save_folder_changes(
-                        std::path::Path::new(&hub.folder),
-                        hub.key(),
-                        changes,
-                    )?;
-                } else {
-                    preferences::save_changes(hub.scope, hub.key(), changes)?;
-                }
-            }
-            state.decorative_animations = preferences::animations_enabled();
-            state.ai_assist = preferences::ai_enabled();
-            // The footer names the model; a switch shows at once rather than
-            // after the next restart.
-            state.llm_model = crate::llm::current_model();
-            // A new model deserves to be asked again.
-            state.model_server_unreachable = false;
-            if let Ok(author) = crate::git::author_config() {
-                state.commit_author = format!(
-                    "{} <{}>",
-                    author.name.unwrap_or_default(),
-                    author.email.unwrap_or_default()
-                );
-            }
-            hub.reload();
-            hub.notify(
-                NoticeKind::Success,
-                "Saved. New sessions use the updated configuration.",
-            );
-        }
-        KeyCode::Char('r') => {
-            if hub.reset_pending {
-                if hub.current_category() == Category::Identity {
-                    if hub.draft["scope"] == "Folder" {
-                        crate::git::clear_subtree_author(
-                            hub.draft["folder"].as_str().unwrap_or_default(),
-                        )?;
-                    } else {
-                        crate::git::clear_local_author()?;
-                    }
-                } else if hub.scope == Scope::Folder {
-                    preferences::reset_folder(std::path::Path::new(&hub.folder), hub.key())?;
-                } else {
-                    preferences::reset_category(hub.scope, hub.key())?;
-                }
-                hub.reload();
-            } else {
-                hub.reset_pending = true;
-                let text = format!(
-                    "Remove the {} override for {} and use inherited settings. Press r again to apply.",
-                    hub.scope.label(),
-                    hub.key()
-                );
-                hub.notify(NoticeKind::Warning, text);
-            }
-        }
+        KeyCode::Char('l') if model_modal => open_models(state),
+        KeyCode::Char('s') if ctrl => save(state)?,
+        KeyCode::Char('r') => reset(hub)?,
         KeyCode::Char('n') if hub.current_category() == Category::Agents => {
             let n = hub.draft.as_array().map_or(0, Vec::len) + 1;
             hub.draft
@@ -332,25 +187,7 @@ pub(super) fn handle(state: &mut AppState, key: KeyEvent) -> Result<()> {
             if hub.current_category() == Category::Agents
                 || hub.current_category() == Category::Branches =>
         {
-            if let Some(field) = fields(hub).get(hub.selected) {
-                let parts: Vec<_> = field.path.trim_start_matches('/').split('/').collect();
-                if hub.current_category() == Category::Agents {
-                    if let Some(i) = parts.first().and_then(|p| p.parse::<usize>().ok())
-                        && let Some(agents) = hub.draft.as_array_mut()
-                        && i < agents.len()
-                    {
-                        agents.remove(i);
-                    }
-                } else if parts.len() >= 2
-                    && ["environments", "promotions"].contains(&parts[0])
-                    && let Ok(i) = parts[1].parse::<usize>()
-                    && let Some(rows) = hub.draft[parts[0]].as_array_mut()
-                    && i < rows.len()
-                {
-                    rows.remove(i);
-                }
-            }
-            hub.selected = 0;
+            remove_row(hub);
         }
         KeyCode::Char('t') if hub.current_category() == Category::Branches => {
             hub.draft = serde_json::to_value(preferences::Branches::default())?
@@ -382,50 +219,8 @@ pub(super) fn handle(state: &mut AppState, key: KeyEvent) -> Result<()> {
             hub.diagnostics = Some(diagnose_agents(profiles));
             hub.notify(NoticeKind::Info, "Checking agent versions…");
         }
-        KeyCode::Char('R' | 'x') if hub.current_category() == Category::Sessions => {
-            let row = fields(hub)
-                .get(hub.selected)
-                .and_then(|f| f.path.trim_start_matches('/').split('/').next())
-                .and_then(|s| s.parse::<usize>().ok());
-            if let Some(row) = row {
-                let id_text = hub.draft[row]["id"].as_str().unwrap_or_default();
-                let id = state
-                    .sessions
-                    .iter()
-                    .find(|s| s.id.to_string() == id_text)
-                    .map(|s| s.id);
-                if let Some(id) = id {
-                    let pressed = if key.code == KeyCode::Char('R') {
-                        'R'
-                    } else {
-                        'x'
-                    };
-                    // Stopping an agent mid-turn, or a shell mid-command,
-                    // loses work: the first press says so, the second does it.
-                    let busy = state.sessions.get(id).is_some_and(|session| {
-                        session.is_running()
-                            && (session.kind.is_agent()
-                                || session.activity() != crate::session::SessionActivity::Idle)
-                    });
-                    if busy && armed != Some((pressed, id)) {
-                        let verb = if pressed == 'R' { "restarts" } else { "stops" };
-                        state.settings_hub.session_armed = Some((pressed, id));
-                        state.settings_hub.notify(
-                            NoticeKind::Warning,
-                            format!(
-                                "This session is still running. {pressed} again {verb} it; any other key keeps it."
-                            ),
-                        );
-                        return Ok(());
-                    }
-                    if pressed == 'R' {
-                        state.sessions.restart(id)?;
-                    } else {
-                        state.sessions.close(id);
-                    }
-                    open(state, Category::Sessions);
-                }
-            }
+        KeyCode::Char(pressed @ ('R' | 'x')) if hub.current_category() == Category::Sessions => {
+            end_session(state, pressed, armed)?;
         }
         KeyCode::Char('v') if hub.current_category() == Category::Writing => {
             let writing: preferences::Writing = serde_json::from_value(hub.draft.clone())?;
@@ -435,6 +230,241 @@ pub(super) fn handle(state: &mut AppState, key: KeyEvent) -> Result<()> {
             );
         }
         _ => {}
+    }
+    Ok(())
+}
+
+/// A key while the search box is open.
+fn search_key(hub: &mut Settings, key: KeyEvent) {
+    match key.code {
+        KeyCode::Esc | KeyCode::Enter => hub.searching = false,
+        KeyCode::Backspace => {
+            hub.query.pop();
+        }
+        KeyCode::Char(c) => hub.query.push(c),
+        _ => {}
+    }
+    hub.selected = 0;
+}
+
+/// A key while a field is open.
+fn edit_key(hub: &mut Settings, key: KeyEvent) -> Result<()> {
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    let picking = picking(hub);
+    match key.code {
+        KeyCode::Esc => hub.editing = false,
+        KeyCode::Down | KeyCode::Up if picking => {
+            move_choice(hub, key.code == KeyCode::Down);
+            return Ok(());
+        }
+        KeyCode::Enter if key.modifiers.contains(KeyModifiers::SHIFT) => {
+            hub.input.insert_char('\n');
+        }
+        KeyCode::Enter => commit_edit(hub)?,
+        KeyCode::Char('u') if ctrl => {
+            hub.input.clear();
+            hub.choice = None;
+            hub.typed = true;
+        }
+        // The carried-over branch name is a suggestion; typing replaces
+        // it rather than appending to it.
+        KeyCode::Char(_) if !ctrl && picking && !hub.typed => {
+            hub.input.clear();
+            hub.input.edit_key(key);
+            hub.choice = None;
+            hub.typed = true;
+        }
+        _ => {
+            if hub.input.edit_key(key) == Edit::Changed {
+                hub.choice = None;
+                hub.typed = true;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn open_models(state: &mut AppState) {
+    let hub = &mut state.settings_hub;
+    // A field opened but not typed in has nothing to lose.
+    if hub.editing && !hub.typed {
+        hub.editing = false;
+    }
+    if hub.dirty() {
+        hub.notify(
+            NoticeKind::Warning,
+            "Save or discard edits before opening the model modal.",
+        );
+    } else {
+        let writing = hub.current_category() == Category::Writing;
+        crate::app::open_model_modal(state);
+        // From Writing the key promises the style read off history.
+        if writing {
+            crate::app::derive_repo_settings(state);
+        }
+    }
+}
+
+fn save(state: &mut AppState) -> Result<()> {
+    let hub = &mut state.settings_hub;
+    if hub.editing {
+        commit_edit(hub)?;
+    }
+    if hub.current_category() == Category::Sessions {
+        for row in hub.draft.as_array().context("sessions")? {
+            let id = state
+                .sessions
+                .iter()
+                .find(|s| Some(s.id.to_string().as_str()) == row["id"].as_str())
+                .map(|s| s.id);
+            if let Some(id) = id {
+                state
+                    .sessions
+                    .rename(id, row["label"].as_str().unwrap_or_default())?;
+            }
+        }
+    } else if hub.current_category() == Category::Identity {
+        let name = hub.draft["name"].as_str().unwrap_or_default();
+        let email = hub.draft["email"].as_str().unwrap_or_default();
+        match hub.draft["scope"].as_str() {
+            Some("Repository") => crate::git::set_local_author(name, email)?,
+            Some("Folder") => crate::git::set_subtree_author(
+                hub.draft["folder"].as_str().unwrap_or_default(),
+                name,
+                email,
+            )?,
+            _ => anyhow::bail!("Identity scope must be Repository or Folder"),
+        }
+    } else if hub.current_category() == Category::Sandbox && hub.draft.get("profile").is_some() {
+        crate::terrarium::save_profile(hub.draft["profile"].as_str().unwrap_or_default())?;
+    } else if let Some(changes) = preferences::changed_parts(&hub.original, &hub.draft) {
+        if hub.scope == Scope::Folder {
+            preferences::save_folder_changes(
+                std::path::Path::new(&hub.folder),
+                hub.key(),
+                changes,
+            )?;
+        } else {
+            preferences::save_changes(hub.scope, hub.key(), changes)?;
+        }
+    }
+    state.decorative_animations = preferences::animations_enabled();
+    state.ai_assist = preferences::ai_enabled();
+    // The footer names the model; a switch shows at once rather than
+    // after the next restart.
+    state.llm_model = crate::llm::current_model();
+    // A new model deserves to be asked again.
+    state.model_server_unreachable = false;
+    if let Ok(author) = crate::git::author_config() {
+        state.commit_author = format!(
+            "{} <{}>",
+            author.name.unwrap_or_default(),
+            author.email.unwrap_or_default()
+        );
+    }
+    hub.reload();
+    hub.notify(
+        NoticeKind::Success,
+        "Saved. New sessions use the updated configuration.",
+    );
+    Ok(())
+}
+
+/// Remove the scope's override. The first press says what it will do.
+fn reset(hub: &mut Settings) -> Result<()> {
+    if hub.reset_pending {
+        if hub.current_category() == Category::Identity {
+            if hub.draft["scope"] == "Folder" {
+                crate::git::clear_subtree_author(hub.draft["folder"].as_str().unwrap_or_default())?;
+            } else {
+                crate::git::clear_local_author()?;
+            }
+        } else if hub.scope == Scope::Folder {
+            preferences::reset_folder(std::path::Path::new(&hub.folder), hub.key())?;
+        } else {
+            preferences::reset_category(hub.scope, hub.key())?;
+        }
+        hub.reload();
+    } else {
+        hub.reset_pending = true;
+        let text = format!(
+            "Remove the {} override for {} and use inherited settings. Press r again to apply.",
+            hub.scope.label(),
+            hub.key()
+        );
+        hub.notify(NoticeKind::Warning, text);
+    }
+    Ok(())
+}
+
+/// Remove the agent, environment or promotion the selected field is part of.
+fn remove_row(hub: &mut Settings) {
+    if let Some(field) = fields(hub).get(hub.selected) {
+        let parts: Vec<_> = field.path.trim_start_matches('/').split('/').collect();
+        if hub.current_category() == Category::Agents {
+            if let Some(i) = parts.first().and_then(|p| p.parse::<usize>().ok())
+                && let Some(agents) = hub.draft.as_array_mut()
+                && i < agents.len()
+            {
+                agents.remove(i);
+            }
+        } else if parts.len() >= 2
+            && ["environments", "promotions"].contains(&parts[0])
+            && let Ok(i) = parts[1].parse::<usize>()
+            && let Some(rows) = hub.draft[parts[0]].as_array_mut()
+            && i < rows.len()
+        {
+            rows.remove(i);
+        }
+    }
+    hub.selected = 0;
+}
+
+/// Restart (`R`) or stop (`x`) the selected session. `armed` is the press that
+/// has already been warned about.
+fn end_session(
+    state: &mut AppState,
+    pressed: char,
+    armed: Option<(char, crate::session::SessionId)>,
+) -> Result<()> {
+    let hub = &state.settings_hub;
+    let row = fields(hub)
+        .get(hub.selected)
+        .and_then(|f| f.path.trim_start_matches('/').split('/').next())
+        .and_then(|s| s.parse::<usize>().ok());
+    if let Some(row) = row {
+        let id_text = hub.draft[row]["id"].as_str().unwrap_or_default();
+        let id = state
+            .sessions
+            .iter()
+            .find(|s| s.id.to_string() == id_text)
+            .map(|s| s.id);
+        if let Some(id) = id {
+            // Stopping an agent mid-turn, or a shell mid-command,
+            // loses work: the first press says so, the second does it.
+            let busy = state.sessions.get(id).is_some_and(|session| {
+                session.is_running()
+                    && (session.kind.is_agent()
+                        || session.activity() != crate::session::SessionActivity::Idle)
+            });
+            if busy && armed != Some((pressed, id)) {
+                let verb = if pressed == 'R' { "restarts" } else { "stops" };
+                state.settings_hub.session_armed = Some((pressed, id));
+                state.settings_hub.notify(
+                    NoticeKind::Warning,
+                    format!(
+                        "This session is still running. {pressed} again {verb} it; any other key keeps it."
+                    ),
+                );
+                return Ok(());
+            }
+            if pressed == 'R' {
+                state.sessions.restart(id)?;
+            } else {
+                state.sessions.close(id);
+            }
+            open(state, Category::Sessions);
+        }
     }
     Ok(())
 }

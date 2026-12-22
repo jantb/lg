@@ -143,3 +143,24 @@ fn the_undo_list_goes_back_to_the_step_picked_once_confirmed() {
         );
     }
 }
+
+/// Ctrl with a letter is not that letter: what a slip of the finger does has
+/// to be nothing.
+#[test]
+fn a_letter_held_with_ctrl_or_alt_is_not_the_letter() {
+    for held in [KeyModifiers::CONTROL, KeyModifiers::ALT] {
+        for focus in [Pane::Files, Pane::Branches, Pane::Commits, Pane::Main] {
+            for letter in "abefgijklmoqrstvwxyzJKASZ".chars() {
+                let mut app = commits_app();
+                app.state.files = make_state_with_files().files;
+                app.state.focus = focus;
+                app.send_key(KeyEvent::new(KeyCode::Char(letter), held))
+                    .unwrap();
+                let what = format!("{held:?} {letter} in {focus:?}");
+                assert_eq!(app.state.modal, Modal::None, "{what}");
+                assert_eq!(app.state.pending_action, None, "{what}");
+                assert!(!app.state.should_quit, "{what}");
+            }
+        }
+    }
+}

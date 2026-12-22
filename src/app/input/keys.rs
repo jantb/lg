@@ -160,90 +160,8 @@ pub(super) fn dispatch_key<H: AppHost>(host: &mut H, k: KeyEvent) -> Result<()> 
         return Ok(());
     }
 
-    match host.state().modal {
-        Modal::Help => {
-            let area = host.area()?;
-            panel::help::handle_key(host.state_mut(), k, area)?;
-            return Ok(());
-        }
-        Modal::Commit => {
-            panel::commit::handle_key(host.state_mut(), k)?;
-            return Ok(());
-        }
-        Modal::StageAllBeforeCommit => {
-            panel::stage_all::handle_key(host.state_mut(), k)?;
-            return Ok(());
-        }
-        Modal::Push => {
-            panel::push::handle_key(host.state_mut(), k)?;
-            return Ok(());
-        }
-        Modal::Author => {
-            panel::author::handle_key(host.state_mut(), k)?;
-            return Ok(());
-        }
-        Modal::Commands => {
-            // An action runs as the keys that do it: focus its pane, then
-            // press its key there.
-            for key in panel::commands::handle_key(host.state_mut(), k) {
-                dispatch_key(host, key)?;
-            }
-            return Ok(());
-        }
-        Modal::Environments => {
-            panel::deployment::handle_key(host.state_mut(), k)?;
-            return Ok(());
-        }
-        Modal::Settings => {
-            panel::settings::handle_key(host.state_mut(), k)?;
-            return Ok(());
-        }
-        Modal::Model => {
-            panel::model::handle_key(host.state_mut(), k)?;
-            return Ok(());
-        }
-        Modal::Flow => {
-            panel::flow::handle_key(host.state_mut(), k)?;
-            return Ok(());
-        }
-        Modal::RepoActions => {
-            panel::environments::menu::handle_key(host.state_mut(), k)?;
-            return Ok(());
-        }
-        Modal::Agent => {
-            panel::agent::handle_key(host.state_mut(), k)?;
-            return Ok(());
-        }
-        Modal::Conflict => {
-            panel::conflict::handle_key(host.state_mut(), k)?;
-            return Ok(());
-        }
-        Modal::DeleteBranch => {
-            panel::delete_branch::handle_key(host.state_mut(), k)?;
-            return Ok(());
-        }
-        Modal::Worktree => {
-            panel::worktree::handle_key(host.state_mut(), k)?;
-            return Ok(());
-        }
-        Modal::ConfirmDestructive => {
-            panel::confirm::handle_key(host.state_mut(), k)?;
-            return Ok(());
-        }
-        Modal::Stash => {
-            panel::stash::handle_key(host.state_mut(), k)?;
-            return Ok(());
-        }
-        Modal::Undo => {
-            panel::undo::handle_key(host.state_mut(), k);
-            return Ok(());
-        }
-        Modal::StatusDetails => {
-            let area = host.area()?;
-            panel::details::handle_key(host.state_mut(), k, area)?;
-            return Ok(());
-        }
-        Modal::None => {}
+    if modal_key(host, k)? {
+        return Ok(());
     }
 
     // GitHub in the main pane takes the keys while it has the focus, its
@@ -268,195 +186,11 @@ pub(super) fn dispatch_key<H: AppHost>(host: &mut H, k: KeyEvent) -> Result<()> 
         return Ok(());
     }
 
-    match k.code {
-        KeyCode::Char('w') => {
-            host.state_mut().toggle_mode();
-            return Ok(());
-        }
-        KeyCode::Char('n') if k.modifiers.contains(KeyModifiers::CONTROL) => {
-            host.cycle_session(true);
-            return Ok(());
-        }
-        KeyCode::Char('p') if k.modifiers.contains(KeyModifiers::CONTROL) => {
-            host.cycle_session(false);
-            return Ok(());
-        }
-        KeyCode::Char('?') => {
-            let focus = host.state().focus;
-            let area = host.area()?;
-            let state = host.state_mut();
-            state.prev_focus = focus;
-            state.modal = Modal::Help;
-            // The table is longer than any terminal, and Global sits at the
-            // top of it. Open where the keys the user just pressed ? about are.
-            state.help_offset = panel::help::open_offset(state, area);
-            return Ok(());
-        }
-        KeyCode::Char('F') => {
-            // A flow stopped on a conflict is still the flow: while the
-            // checkout has unmerged files, the flow key goes back to them
-            // rather than offering to start another on top.
-            if crate::app::reopen_conflicts(host.state_mut(), None) {
-                return Ok(());
-            }
-            if host.state().focus == Pane::Branches && host.state().branch_actions_available() {
-                host.before_flow_modal();
-                host.state_mut().modal = Modal::Flow;
-            } else {
-                let reason = flow_unavailable_reason(host.state());
-                host.state_mut().set_status(reason, false);
-            }
-            return Ok(());
-        }
-        KeyCode::Char('q') => {
-            host.state_mut().request_quit();
-            return Ok(());
-        }
-        KeyCode::Char('z') => {
-            panel::undo::open(host.state_mut());
-            return Ok(());
-        }
-        KeyCode::Char('!') => {
-            panel::details::open(host.state_mut());
-            return Ok(());
-        }
-        KeyCode::Esc if host.state().status.as_ref().is_some_and(|s| s.is_error) => {
-            host.state_mut().status = None;
-            return Ok(());
-        }
-        KeyCode::Esc if host.state().focus == Pane::Main && host.state().line_pick.is_some() => {
-            host.state_mut().line_pick = None;
-            return Ok(());
-        }
-        // A filter on the focused list goes before anything Esc would stop.
-        KeyCode::Esc
-            if host
-                .state()
-                .list_filter(host.state().focus)
-                .is_some_and(crate::state::ListFilter::active) =>
-        {
-            let focus = host.state().focus;
-            if let Some(filter) = host.state_mut().list_filter_mut(focus) {
-                filter.clear();
-            }
-            host.diff_for_focus();
-            host.sync_commit_log();
-            return Ok(());
-        }
-        KeyCode::Char('/')
-            if matches!(
-                host.state().focus,
-                Pane::Files | Pane::Branches | Pane::Commits
-            ) =>
-        {
-            let focus = host.state().focus;
-            if let Some(filter) = host.state_mut().list_filter_mut(focus) {
-                filter.typing = true;
-            }
-            return Ok(());
-        }
-        KeyCode::Esc if host.state().llm_job_running() => {
-            if let Some(message) = host.state_mut().cancel_llm_jobs() {
-                host.state_mut().set_status(message, false);
-            }
-            return Ok(());
-        }
-        KeyCode::Esc if host.state().focus == Pane::Status => {
-            panel::environments::handle_key(host.state_mut(), k)?;
-            return Ok(());
-        }
-        KeyCode::Esc => {
-            return Ok(());
-        }
-        KeyCode::Char('1') => {
-            host.state_mut().focus_pane(Pane::Status);
-            host.diff_for_focus();
-            host.sync_commit_log();
-            return Ok(());
-        }
-        KeyCode::Char('2') => {
-            host.state_mut().focus_pane(Pane::Files);
-            host.diff_for_focus();
-            host.sync_commit_log();
-            return Ok(());
-        }
-        KeyCode::Char('3') => {
-            host.state_mut().focus_pane(Pane::Branches);
-            host.diff_for_focus();
-            host.sync_commit_log();
-            return Ok(());
-        }
-        KeyCode::Char('4') => {
-            host.state_mut().focus_pane(Pane::Commits);
-            host.diff_for_focus();
-            host.sync_commit_log();
-            return Ok(());
-        }
-        KeyCode::Char('0') => {
-            host.state_mut().focus_pane(Pane::Main);
-            return Ok(());
-        }
-        KeyCode::Tab => {
-            host.state_mut().focus = cycle_pane(host.state(), true);
-            host.diff_for_focus();
-            host.sync_commit_log();
-            return Ok(());
-        }
-        KeyCode::BackTab => {
-            host.state_mut().focus = cycle_pane(host.state(), false);
-            host.diff_for_focus();
-            host.sync_commit_log();
-            return Ok(());
-        }
-        KeyCode::Char('c') => {
-            host.state_mut().open_commit_or_stage_all_prompt();
-            return Ok(());
-        }
-        KeyCode::Char('a') => {
-            open_author_modal(host.state_mut());
-            return Ok(());
-        }
-        KeyCode::Char(':') => {
-            panel::commands::open(host.state_mut());
-            return Ok(());
-        }
-        KeyCode::Char('E') => {
-            panel::deployment::open(host.state_mut());
-            return Ok(());
-        }
-        KeyCode::Char('H') => {
-            panel::github::open(host.state_mut());
-            return Ok(());
-        }
-        KeyCode::Char('N') => {
-            panel::github::open_create(host.state_mut());
-            return Ok(());
-        }
-        KeyCode::Char(',') => {
-            panel::settings::open(host.state_mut(), panel::settings::Category::Identity);
-            return Ok(());
-        }
-        KeyCode::Char('L') => {
-            open_model_modal(host.state_mut());
-            return Ok(());
-        }
-        KeyCode::Char('p') => {
-            host.start_pull();
-            return Ok(());
-        }
-        KeyCode::Char('f') => {
-            host.start_fetch();
-            return Ok(());
-        }
-        KeyCode::Char('P') => {
-            if !host.state().has_unpushed_commits() {
-                host.state_mut().set_status("nothing to push", false);
-                return Ok(());
-            }
-            spawn_push(host.state_mut());
-            return Ok(());
-        }
-        _ => {}
+    if is_unbound_chord(k) {
+        return Ok(());
+    }
+    if global_key(host, k)? {
+        return Ok(());
     }
 
     let focus_before = host.state().focus;
@@ -487,4 +221,210 @@ pub(super) fn dispatch_key<H: AppHost>(host: &mut H, k: KeyEvent) -> Result<()> 
         host.sync_commit_log();
     }
     Ok(())
+}
+
+/// Whether the key is a letter held with Ctrl or Alt that means nothing here.
+/// The panes match on the letter alone, and Ctrl-Y in Files is not a wish to
+/// stage everything.
+fn is_unbound_chord(k: KeyEvent) -> bool {
+    let held = k.modifiers & (KeyModifiers::CONTROL | KeyModifiers::ALT);
+    match k.code {
+        KeyCode::Char(c) if held == KeyModifiers::CONTROL => !matches!(c, 'd' | 'u' | 'n' | 'p'),
+        // Both together is how some terminals report AltGr, which types.
+        KeyCode::Char(_) => held == KeyModifiers::ALT,
+        _ => false,
+    }
+}
+
+/// The open modal's turn at a key. False when none is open.
+fn modal_key<H: AppHost>(host: &mut H, k: KeyEvent) -> Result<bool> {
+    match host.state().modal {
+        Modal::Help => {
+            let area = host.area()?;
+            panel::help::handle_key(host.state_mut(), k, area)?;
+        }
+        Modal::Commit => panel::commit::handle_key(host.state_mut(), k)?,
+        Modal::StageAllBeforeCommit => panel::stage_all::handle_key(host.state_mut(), k)?,
+        Modal::Push => panel::push::handle_key(host.state_mut(), k)?,
+        Modal::Author => panel::author::handle_key(host.state_mut(), k)?,
+        Modal::Commands => {
+            // An action runs as the keys that do it: focus its pane, then
+            // press its key there.
+            for key in panel::commands::handle_key(host.state_mut(), k) {
+                dispatch_key(host, key)?;
+            }
+        }
+        Modal::Environments => panel::deployment::handle_key(host.state_mut(), k)?,
+        Modal::Settings => panel::settings::handle_key(host.state_mut(), k)?,
+        Modal::Model => panel::model::handle_key(host.state_mut(), k)?,
+        Modal::Flow => panel::flow::handle_key(host.state_mut(), k)?,
+        Modal::RepoActions => panel::environments::menu::handle_key(host.state_mut(), k)?,
+        Modal::Agent => panel::agent::handle_key(host.state_mut(), k)?,
+        Modal::Conflict => panel::conflict::handle_key(host.state_mut(), k)?,
+        Modal::DeleteBranch => panel::delete_branch::handle_key(host.state_mut(), k)?,
+        Modal::Worktree => panel::worktree::handle_key(host.state_mut(), k)?,
+        Modal::ConfirmDestructive => panel::confirm::handle_key(host.state_mut(), k)?,
+        Modal::Stash => panel::stash::handle_key(host.state_mut(), k)?,
+        Modal::Undo => panel::undo::handle_key(host.state_mut(), k),
+        Modal::StatusDetails => {
+            let area = host.area()?;
+            panel::details::handle_key(host.state_mut(), k, area)?;
+        }
+        Modal::None => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// The keys that mean the same whichever pane has the focus. False when `k` is
+/// not one of them.
+fn global_key<H: AppHost>(host: &mut H, k: KeyEvent) -> Result<bool> {
+    match k.code {
+        KeyCode::Char('w') => {
+            host.state_mut().toggle_mode();
+        }
+        KeyCode::Char('n') if k.modifiers.contains(KeyModifiers::CONTROL) => {
+            host.cycle_session(true);
+        }
+        KeyCode::Char('p') if k.modifiers.contains(KeyModifiers::CONTROL) => {
+            host.cycle_session(false);
+        }
+        KeyCode::Char('?') => {
+            let focus = host.state().focus;
+            let area = host.area()?;
+            let state = host.state_mut();
+            state.prev_focus = focus;
+            state.modal = Modal::Help;
+            // The table is longer than any terminal, and Global sits at the
+            // top of it. Open where the keys the user just pressed ? about are.
+            state.help_offset = panel::help::open_offset(state, area);
+        }
+        KeyCode::Char('F') => {
+            // A flow stopped on a conflict is still the flow: while the
+            // checkout has unmerged files, the flow key goes back to them
+            // rather than offering to start another on top.
+            if crate::app::reopen_conflicts(host.state_mut(), None) {
+                return Ok(true);
+            }
+            if host.state().focus == Pane::Branches && host.state().branch_actions_available() {
+                host.before_flow_modal();
+                host.state_mut().modal = Modal::Flow;
+            } else {
+                let reason = flow_unavailable_reason(host.state());
+                host.state_mut().set_status(reason, false);
+            }
+        }
+        KeyCode::Char('q') => {
+            host.state_mut().request_quit();
+        }
+        KeyCode::Char('z') => {
+            panel::undo::open(host.state_mut());
+        }
+        KeyCode::Char('!') => {
+            panel::details::open(host.state_mut());
+        }
+        KeyCode::Esc if host.state().status.as_ref().is_some_and(|s| s.is_error) => {
+            host.state_mut().status = None;
+        }
+        KeyCode::Esc if host.state().focus == Pane::Main && host.state().line_pick.is_some() => {
+            host.state_mut().line_pick = None;
+        }
+        // A filter on the focused list goes before anything Esc would stop.
+        KeyCode::Esc
+            if host
+                .state()
+                .list_filter(host.state().focus)
+                .is_some_and(crate::state::ListFilter::active) =>
+        {
+            let focus = host.state().focus;
+            if let Some(filter) = host.state_mut().list_filter_mut(focus) {
+                filter.clear();
+            }
+            show_focused(host);
+        }
+        KeyCode::Char('/')
+            if matches!(
+                host.state().focus,
+                Pane::Files | Pane::Branches | Pane::Commits
+            ) =>
+        {
+            let focus = host.state().focus;
+            if let Some(filter) = host.state_mut().list_filter_mut(focus) {
+                filter.typing = true;
+            }
+        }
+        KeyCode::Esc if host.state().llm_job_running() => {
+            if let Some(message) = host.state_mut().cancel_llm_jobs() {
+                host.state_mut().set_status(message, false);
+            }
+        }
+        KeyCode::Esc if host.state().focus == Pane::Status => {
+            panel::environments::handle_key(host.state_mut(), k)?;
+        }
+        KeyCode::Esc => {}
+        KeyCode::Char('1') => focus_list(host, Pane::Status),
+        KeyCode::Char('2') => focus_list(host, Pane::Files),
+        KeyCode::Char('3') => focus_list(host, Pane::Branches),
+        KeyCode::Char('4') => focus_list(host, Pane::Commits),
+        KeyCode::Char('0') => {
+            host.state_mut().focus_pane(Pane::Main);
+        }
+        KeyCode::Tab => {
+            host.state_mut().focus = cycle_pane(host.state(), true);
+            show_focused(host);
+        }
+        KeyCode::BackTab => {
+            host.state_mut().focus = cycle_pane(host.state(), false);
+            show_focused(host);
+        }
+        KeyCode::Char('c') => {
+            host.state_mut().open_commit_or_stage_all_prompt();
+        }
+        KeyCode::Char('a') => {
+            open_author_modal(host.state_mut());
+        }
+        KeyCode::Char(':') => {
+            panel::commands::open(host.state_mut());
+        }
+        KeyCode::Char('E') => {
+            panel::deployment::open(host.state_mut());
+        }
+        KeyCode::Char('H') => {
+            panel::github::open(host.state_mut());
+        }
+        KeyCode::Char('N') => {
+            panel::github::open_create(host.state_mut());
+        }
+        KeyCode::Char(',') => {
+            panel::settings::open(host.state_mut(), panel::settings::Category::Identity);
+        }
+        KeyCode::Char('L') => {
+            open_model_modal(host.state_mut());
+        }
+        KeyCode::Char('p') => {
+            host.start_pull();
+        }
+        KeyCode::Char('f') => {
+            host.start_fetch();
+        }
+        KeyCode::Char('P') => {
+            if !host.state().has_unpushed_commits() {
+                host.state_mut().set_status("nothing to push", false);
+                return Ok(true);
+            }
+            spawn_push(host.state_mut());
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+fn focus_list<H: AppHost>(host: &mut H, pane: Pane) {
+    host.state_mut().focus_pane(pane);
+    show_focused(host);
+}
+
+/// Bring the diff and the commit list in line with what now has the focus.
+fn show_focused<H: AppHost>(host: &mut H) {
+    host.diff_for_focus();
+    host.sync_commit_log();
 }
