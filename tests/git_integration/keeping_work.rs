@@ -328,3 +328,292 @@ fn a_hunk_of_a_file_renamed_but_not_staged_can_be_staged() {
     assert!(index.contains("line 28\n"), "{index}");
     assert_eq!(read(at, "moved.txt"), edited);
 }
+
+fn finish(at: &Path) -> anyhow::Result<String> {
+    with_repo(at, || {
+        lg::git::validate_conflict_resolution(lg::git::Followup::default())
+    })
+}
+
+/// `notes.txt` deleted on main and changed on `other`, mid-merge.
+fn deleted_here_and_changed_there() -> TempDir {
+    let dir = repo();
+    let at = dir.path();
+    git_ok(at, &["checkout", "-b", "other"]);
+    commit(at, "notes.txt", "changed\n");
+    git_ok(at, &["checkout", "main"]);
+    git_ok(at, &["rm", "notes.txt"]);
+    git_ok(at, &["commit", "-m", "delete"]);
+    assert!(!git(at, &["merge", "other"]).status.success());
+    dir
+}
+
+#[test]
+fn a_file_only_one_side_deleted_waits_for_a_side_to_be_taken() {
+    use lg::git::ConflictSide;
+    for (side, kept) in [(ConflictSide::Ours, false), (ConflictSide::Theirs, true)] {
+        let dir = deleted_here_and_changed_there();
+        let at = dir.path();
+        assert!(finish(at).is_err(), "nobody has chosen yet");
+        assert!(at.join(".git/MERGE_HEAD").exists());
+        with_repo(at, || lg::git::take_conflict_side("notes.txt", side)).unwrap();
+        finish(at).unwrap();
+        assert!(!at.join(".git/MERGE_HEAD").exists());
+        assert_eq!(at.join("notes.txt").exists(), kept);
+        assert_eq!(stdout_of(at, &["status", "--porcelain"]), "");
+    }
+}
+
+/// Editing the file or removing it outside lg is an answer too.
+#[test]
+fn a_file_only_one_side_deleted_can_be_settled_on_disk() {
+    let dir = deleted_here_and_changed_there();
+    write(dir.path(), "notes.txt", "written by hand\n");
+    finish(dir.path()).unwrap();
+    assert_eq!(
+        stdout_of(dir.path(), &["show", "HEAD:notes.txt"]),
+        "written by hand\n"
+    );
+
+    let dir = deleted_here_and_changed_there();
+    fs::remove_file(dir.path().join("notes.txt")).unwrap();
+    finish(dir.path()).unwrap();
+    assert_eq!(stdout_of(dir.path(), &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn a_binary_conflict_waits_for_a_side_to_be_taken() {
+    let dir = conflicted(b"ours\0", b"theirs\0");
+    let at = dir.path();
+    assert!(finish(at).is_err());
+    with_repo(at, || {
+        lg::git::take_conflict_side("notes.txt", lg::git::ConflictSide::Theirs)
+    })
+    .unwrap();
+    finish(at).unwrap();
+    assert_eq!(fs::read(at.join("notes.txt")).unwrap(), b"theirs\0");
+}
+
+#[test]
+fn taking_a_whole_side_is_refused_where_git_merged_part_of_the_file() {
+    let dir = conflicted(b"ours\n", b"theirs\n");
+    let at = dir.path();
+    let before = read(at, "notes.txt");
+    assert!(
+        with_repo(at, || {
+            lg::git::take_conflict_side("notes.txt", lg::git::ConflictSide::Ours)
+        })
+        .is_err()
+    );
+    assert_eq!(read(at, "notes.txt"), before);
+}
+
+#[test]
+fn finishing_a_conflict_leaves_a_stash_from_something_else_alone() {
+    let dir = repo();
+    let at = dir.path();
+    write(at, "older", "from another day\n");
+    git_ok(
+        at,
+        &["stash", "push", "-u", "-m", "lg: auto-stash before pull"],
+    );
+    git_ok(at, &["checkout", "-b", "other"]);
+    commit(at, "notes.txt", "theirs\n");
+    git_ok(at, &["checkout", "main"]);
+    commit(at, "notes.txt", "ours\n");
+    assert!(with_repo(at, || lg::git::cherry_pick_commit("other")).is_err());
+    write(at, "notes.txt", "both\n");
+    finish(at).unwrap();
+    assert!(!at.join("older").exists());
+    assert!(stash_list(at).contains("auto-stash before pull"));
+}
+
+#[test]
+fn finishing_a_conflict_brings_back_what_its_own_pull_stashed() {
+    let dir = repo();
+    let at = dir.path();
+    git_ok(at, &["checkout", "-b", "other"]);
+    commit(at, "notes.txt", "theirs\n");
+    git_ok(at, &["checkout", "main"]);
+    commit(at, "notes.txt", "ours\n");
+    git_ok(at, &["branch", "--set-upstream-to", "other"]);
+    write(at, "loose", "in progress\n");
+    assert!(with_repo(at, lg::git::pull).is_err());
+    assert!(!at.join("loose").exists());
+    write(at, "notes.txt", "both\n");
+    finish(at).unwrap();
+    assert_eq!(read(at, "loose"), "in progress\n");
+    assert_eq!(read(at, "notes.txt"), "both\n");
+    assert_eq!(stash_list(at).trim(), "");
+}
+
+/// `.env` ignored here since the last commit, and changed on `other`.
+fn env_untracked_here_and_changed_on_other() -> TempDir {
+    let dir = repo();
+    let at = dir.path();
+    commit(at, ".env", "shared\n");
+    git_ok(at, &["checkout", "-b", "other"]);
+    commit(at, ".env", "theirs\n");
+    git_ok(at, &["checkout", "main"]);
+    git_ok(at, &["rm", "--cached", ".env"]);
+    commit(at, ".gitignore", ".env\n");
+    write(at, ".env", "mine\n");
+    git_ok(at, &["branch", "--set-upstream-to", "other"]);
+    dir
+}
+
+#[test]
+fn an_ignored_file_the_other_side_changed_is_kept() {
+    type Op = fn() -> anyhow::Result<String>;
+    let ops: [Op; 2] = [lg::git::pull, || lg::git::cherry_pick_commit("other")];
+    for op in ops {
+        let dir = env_untracked_here_and_changed_on_other();
+        assert!(with_repo(dir.path(), op).is_err());
+        assert_eq!(read(dir.path(), ".env"), "mine\n");
+    }
+}
+
+#[test]
+fn an_ignored_file_survives_what_follows_a_renamed_folder() {
+    let dir = repo();
+    let at = dir.path();
+    commit(at, "x/a", "a\nb\nc\n");
+    git_ok(at, &["checkout", "-b", "other"]);
+    commit(at, "x/new", "theirs\n");
+    git_ok(at, &["checkout", "main"]);
+    git_ok(at, &["mv", "x", "y"]);
+    git_ok(at, &["commit", "-m", "rename"]);
+    commit(at, ".gitignore", "y/new\n");
+    write(at, "y/new", "mine\n");
+    git_ok(at, &["branch", "--set-upstream-to", "other"]);
+    let _ = with_repo(at, lg::git::pull);
+    assert_eq!(read(at, "y/new"), "mine\n");
+}
+
+/// Origin's main tracks `.env` and has moved on; here it is untracked by a
+/// commit nobody has pushed.
+fn env_untracked_by_an_unpushed_commit() -> (TempDir, TempDir) {
+    let (dir, origin) = repo_with_origin();
+    let at = dir.path();
+    commit(at, ".env", "shared\n");
+    git_ok(at, &["push"]);
+    commit(at, "more", "more\n");
+    git_ok(at, &["push"]);
+    git_ok(at, &["reset", "--hard", "HEAD~1"]);
+    git_ok(at, &["rm", "--cached", ".env"]);
+    commit(at, ".gitignore", ".env\n");
+    write(at, ".env", "mine\n");
+    (dir, origin)
+}
+
+#[test]
+fn a_rebase_onto_a_main_that_tracks_an_ignored_file_keeps_it() {
+    type Op = fn() -> anyhow::Result<String>;
+    let ops: [Op; 2] = [
+        || lg::git::flow_create_feature_branch("main", "feat/d"),
+        lg::git::flow_merge_main_into_all_local_branches,
+    ];
+    for op in ops {
+        let (dir, _origin) = env_untracked_by_an_unpushed_commit();
+        let _ = with_repo(dir.path(), op);
+        assert_eq!(read(dir.path(), ".env"), "mine\n");
+    }
+}
+
+#[test]
+fn work_in_a_worktree_keeps_ignored_files_in_the_main_checkout() {
+    let (dir, _origin) = repo_with_origin();
+    let at = dir.path();
+    git_ok(at, &["branch", "feat/e"]);
+    git_ok(at, &["branch", "side"]);
+    commit(at, ".env", "theirs\n");
+    git_ok(at, &["push"]);
+    git_ok(at, &["reset", "--hard", "HEAD~1"]);
+    write(at, ".git/info/exclude", ".env\n");
+    write(at, ".env", "mine\n");
+    let elsewhere = tempfile::tempdir().unwrap();
+    let linked = elsewhere.path().join("feat");
+    git_ok(at, &["worktree", "add", linked.to_str().unwrap(), "feat/e"]);
+    with_repo(&linked, || lg::git::flow_merge_main_into_current("feat/e")).unwrap();
+    assert_eq!(read(at, ".env"), "mine\n", "main moved in its own checkout");
+
+    git_ok(at, &["checkout", "side"]);
+    git_ok(at, &["branch", "-f", "main", "origin/main"]);
+    let _ = with_repo(at, || lg::git::worktree_land(&linked, "feat/e"));
+    assert_eq!(read(at, ".env"), "mine\n", "main checked out to land on");
+}
+
+#[test]
+fn the_first_commit_can_be_reverted_and_picked() {
+    let dir = repo();
+    let at = dir.path();
+    let first = stdout_of(at, &["rev-parse", "HEAD"]).trim().to_string();
+    with_repo(at, || lg::git::revert_commit(&first)).unwrap();
+    assert!(!at.join("notes.txt").exists());
+    git_ok(at, &["checkout", "--orphan", "fresh"]);
+    commit(at, "own", "own\n");
+    with_repo(at, || lg::git::cherry_pick_commit(&first)).unwrap();
+    assert_eq!(read(at, "notes.txt"), "one\n");
+}
+
+#[test]
+fn a_merged_branch_can_be_deleted_when_only_the_remote_has_main() {
+    let (dir, _origin) = repo_with_origin();
+    let at = dir.path();
+    git_ok(at, &["checkout", "--no-track", "-b", "feat/f"]);
+    git_ok(at, &["branch", "-D", "main"]);
+    with_repo(at, || lg::git::delete_local_branch("feat/f", false)).unwrap();
+    assert!(!branch_list(at).contains("feat/f"));
+}
+
+/// Main changed lines beside the staged ones, so the staged part no longer
+/// applies as it was; the commit still has to hold everything staged.
+#[test]
+fn a_commit_on_a_deploy_branch_holds_everything_that_was_staged() {
+    let (dir, _origin) = repo_with_origin();
+    let at = dir.path();
+    git_ok(at, &["checkout", "-b", "develop"]);
+    git_ok(at, &["push", "-u", "origin", "develop"]);
+    git_ok(at, &["checkout", "main"]);
+    let base = read(at, "notes.txt");
+    commit(at, "notes.txt", &base.replace("line 8\n", "line eight\n"));
+    git_ok(at, &["push"]);
+    git_ok(at, &["checkout", "develop"]);
+    write(at, "notes.txt", base.replace("line 10\n", "line ten\n"));
+    write(at, "newfile", "new\n");
+    git_ok(at, &["add", "-A"]);
+    with_repo(at, || lg::git::commit("both files")).unwrap();
+    assert!(stdout_of(at, &["show", "HEAD:notes.txt"]).contains("line ten"));
+    assert_eq!(stdout_of(at, &["show", "HEAD:newfile"]), "new\n");
+    assert_eq!(stdout_of(at, &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn a_commit_can_be_made_on_a_detached_head() {
+    let dir = repo();
+    let at = dir.path();
+    git_ok(at, &["checkout", "--detach"]);
+    write(at, "notes.txt", "two\n");
+    git_ok(at, &["add", "-A"]);
+    with_repo(at, || lg::git::commit("detached")).unwrap();
+    assert_eq!(stdout_of(at, &["show", "HEAD:notes.txt"]), "two\n");
+}
+
+#[test]
+fn a_discard_refused_over_an_ignored_file_discards_nothing() {
+    let (dir, _origin) = repo_with_origin();
+    let at = dir.path();
+    commit(at, ".env", "theirs\n");
+    git_ok(at, &["push"]);
+    git_ok(at, &["reset", "--hard", "HEAD~1"]);
+    write(at, ".git/info/exclude", ".env\n");
+    write(at, ".env", "mine\n");
+    write(at, "loose", "untracked\n");
+    let discard = || with_repo(at, || lg::git::flow_discard_checkout_from_remote("main"));
+    assert!(discard().is_err());
+    assert_eq!(read(at, ".env"), "mine\n");
+    assert_eq!(read(at, "loose"), "untracked\n");
+    fs::remove_file(at.join(".env")).unwrap();
+    discard().unwrap();
+    assert!(!at.join("loose").exists());
+}

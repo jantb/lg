@@ -2,9 +2,7 @@
 
 use anyhow::Result;
 
-use super::super::{
-    counts_ahead_behind, head_branch, list_branches, run, run_combined, run_in_dir,
-};
+use super::super::{counts_ahead_behind, head_branch, list_branches, run, run_combined};
 use super::*;
 
 pub fn flow_merge_main_into_current(current_branch: &str) -> Result<String> {
@@ -13,10 +11,14 @@ pub fn flow_merge_main_into_current(current_branch: &str) -> Result<String> {
 
 pub fn flow_merge_main_into_all_local_branches() -> Result<String> {
     let original_branch = head_branch().ok();
+    if original_branch.is_none() {
+        anyhow::bail!("checkout a branch first: syncing ends where it started");
+    }
     let stashed = AutoStash::take("lg: auto-stash before syncing all branches")?;
     let result = flow_merge_main_into_all_local_branches_clean(original_branch.as_deref());
 
     if result.is_err() && !conflicted_files().unwrap_or_default().is_empty() {
+        stashed.leave_for_conflict();
         return result.map(|summary| summary_with_stash_notice(summary, &stashed));
     }
 
@@ -52,7 +54,7 @@ fn flow_merge_main_into_all_local_branches_clean(original_branch: Option<&str>) 
     }
     let remote_main = format!("{configured_remote}/{configured_base}");
     let base_ref = if ref_exists(&remote_main) {
-        crate::git::overwrite::refuse_merging(&remote_main)?;
+        crate::git::overwrite::refuse_going_to(&remote_main)?;
         run_combined(&[
             "pull",
             "--rebase",
@@ -225,7 +227,10 @@ fn update_local_main() -> Result<Option<String>> {
             "updated {configured_base} from {remote_main}"
         )));
     };
-    match run_in_dir(&host, &["merge", "--ff-only", &remote_main]) {
+    let updated = crate::git::with_repo(&host, || {
+        crate::git::overwrite::merge(&["--ff-only"], &remote_main)
+    });
+    match updated {
         Ok(_) => Ok(Some(format!(
             "updated {configured_base} from {remote_main}"
         ))),

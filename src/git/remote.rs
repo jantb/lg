@@ -194,6 +194,9 @@ pub fn pull() -> Result<String> {
             if stashed.is_taken() {
                 // A merge that never started leaves room to put them back.
                 let settled = super::flow::ensure_no_conflict_in_progress().is_ok();
+                if !settled {
+                    stashed.leave_for_conflict();
+                }
                 message.push_str(if settled && stashed.pop().is_ok() {
                     "\nrestored your uncommitted changes"
                 } else {

@@ -67,6 +67,22 @@ pub(crate) fn reopen_conflicts(state: &mut AppState, select: Option<&str>) -> bo
     true
 }
 
+/// Settle the selected file as a whole, for a conflict that is not inside it.
+pub(crate) fn take_conflict_side(state: &mut AppState, side: crate::git::ConflictSide) {
+    let Some(path) = state.conflict.files.get(state.conflict.idx).cloned() else {
+        return;
+    };
+    match crate::git::take_conflict_side(&path, side) {
+        Ok(done) => {
+            state.conflict.resolved.insert(path);
+            state.conflict.preview = None;
+            state.conflict.log = format!("{done}. v continues when every file is settled.");
+            state.set_status(done, false);
+        }
+        Err(err) => state.set_status(format!("{err:#}"), true),
+    }
+}
+
 pub(crate) fn save_conflict_editor(state: &mut AppState) {
     if state.conflict_resolve_job.is_some() {
         return;

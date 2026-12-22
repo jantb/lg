@@ -348,6 +348,15 @@ fn handle_merge_key(state: &mut AppState, key: KeyEvent) -> bool {
         return true;
     }
     let Some(Ok(editor)) = state.conflict.preview.as_mut().map(|p| &mut p.editor) else {
+        let side = match key.code {
+            KeyCode::Char('1') if !ctrl => Some(crate::git::ConflictSide::Ours),
+            KeyCode::Char('2') if !ctrl => Some(crate::git::ConflictSide::Theirs),
+            _ => None,
+        };
+        if let Some(side) = side {
+            app::take_conflict_side(state, side);
+            return true;
+        }
         if key.code == KeyCode::Enter {
             state.set_status(
                 "inline preview unavailable; press o to open externally",

@@ -67,6 +67,14 @@ const THEIR_HEADS: [&str; 4] = [
     "REVERT_HEAD",
 ];
 
+/// The commit whose changes the operation in progress stopped on.
+pub(super) fn stopped_on() -> Option<String> {
+    THEIR_HEADS.iter().find_map(|head| {
+        let out = run(&["rev-parse", "--verify", "-q", head]).ok()?;
+        Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    })
+}
+
 /// Look up which commit each side of a conflict brought `path` from.
 ///
 /// Both sides of a hunk are often the same kind of change — a version, a tag,
@@ -117,13 +125,116 @@ pub fn stage_resolved_conflicts() -> Result<Vec<String>> {
     let root = Path::new(&root);
     let mut staged = Vec::new();
     for path in conflicted_files()? {
-        if holds_a_conflict(&root.join(&path))? {
+        if holds_a_conflict(&root.join(&path))? || awaits_a_side(root, &path)? {
             continue;
         }
         stage(&path)?;
         staged.push(path);
     }
     Ok(staged)
+}
+
+/// A side of a conflict, as git names them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConflictSide {
+    Ours,
+    Theirs,
+}
+
+/// What each side has at a conflicted path, as (mode, object); `None` for a
+/// side that has no such file.
+struct Sides {
+    ours: Option<(String, String)>,
+    theirs: Option<(String, String)>,
+}
+
+impl Sides {
+    fn read(root: &Path, path: &str) -> Result<Self> {
+        let args = ["--literal-pathspecs", "ls-files", "-u", "-z", "--", path];
+        let out = run_in_dir(root, &args)?;
+        let mut sides = Self {
+            ours: None,
+            theirs: None,
+        };
+        for entry in String::from_utf8_lossy(&out.stdout).split_terminator('\0') {
+            let mut fields = entry.split_whitespace();
+            let (Some(mode), Some(object), Some(stage)) =
+                (fields.next(), fields.next(), fields.next())
+            else {
+                continue;
+            };
+            let side = Some((mode.to_string(), object.to_string()));
+            match stage {
+                "2" => sides.ours = side,
+                "3" => sides.theirs = side,
+                _ => {}
+            }
+        }
+        Ok(sides)
+    }
+
+    fn present(&self) -> impl Iterator<Item = &(String, String)> {
+        self.ours.iter().chain(&self.theirs)
+    }
+
+    /// Whether the conflict is over the file as a whole, so that git had
+    /// nowhere to write markers: a side deleted it, or it is binary or a link.
+    fn is_all_or_nothing(&self, file: &Path) -> bool {
+        self.ours.is_none()
+            || self.theirs.is_none()
+            || self.present().any(|(mode, _)| mode == "120000")
+            || std::fs::read(file).is_ok_and(|bytes| bytes.contains(&0))
+    }
+}
+
+/// Whether `path` is still just as git left it, in a conflict git cannot mark
+/// in the file. Nothing there says that a side was ever chosen.
+fn awaits_a_side(root: &Path, path: &str) -> Result<bool> {
+    let file = root.join(path);
+    if std::fs::symlink_metadata(&file).is_err() {
+        return Ok(false);
+    }
+    let sides = Sides::read(root, path)?;
+    if !sides.is_all_or_nothing(&file) {
+        return Ok(false);
+    }
+    for (mode, object) in sides.present() {
+        if mode != "160000" && crate::git::overwrite::is_object(root, path, mode, object)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Settle a conflict over a whole file by taking one side of it, its deletion
+/// included.
+pub fn take_conflict_side(path: &str, side: ConflictSide) -> Result<String> {
+    let root = crate::git::repo_root()?;
+    let root = Path::new(&root);
+    let file = root.join(path);
+    let sides = Sides::read(root, path)?;
+    if sides.present().next().is_none() {
+        anyhow::bail!("{path} is already settled; v continues");
+    }
+    if !sides.is_all_or_nothing(&file) {
+        anyhow::bail!("{path} has conflicts inside it; settle those, or press o to open it");
+    }
+    let (chosen, flag, name) = match side {
+        ConflictSide::Ours => (&sides.ours, "--ours", "ours"),
+        ConflictSide::Theirs => (&sides.theirs, "--theirs", "theirs"),
+    };
+    if chosen.is_none() {
+        run_in_dir(root, &["--literal-pathspecs", "rm", "-f", "-q", "--", path])?;
+        return Ok(format!("took {name}: {path} is deleted"));
+    }
+    // With the other side deleted, what is on disk is this one, and any edits
+    // made to it since are meant to stay.
+    let only_side = sides.present().count() == 1;
+    if !only_side || std::fs::symlink_metadata(&file).is_err() {
+        run_in_dir(root, &["--literal-pathspecs", "checkout", flag, "--", path])?;
+    }
+    run_in_dir(root, &["--literal-pathspecs", "add", "--", path])?;
+    Ok(format!("took {name}: {path} is kept"))
 }
 
 /// Whether what is at `path` is a file with a conflict still in it. A link, a
@@ -208,11 +319,50 @@ impl<'a> Followup<'a> {
 }
 
 pub fn validate_conflict_resolution(followup: Followup<'_>) -> Result<String> {
+    let stash = stash_of_this_conflict();
+    match finish_conflict(followup) {
+        Ok(mut out) => {
+            // The conflict is settled, so the changes the flow stashed on the
+            // way in can come back. Leaving them there is how a checkout ends
+            // up looking empty long after the flow that emptied it finished.
+            if let Some(stash) = stash {
+                out.push_str("\n\nStash:\n");
+                out.push_str(&restore_stash_of_conflict(&stash));
+            }
+            Ok(out)
+        }
+        Err(err) => {
+            // The rest of the flow may have stopped on a conflict of its own,
+            // and the stash waits for that one now.
+            if let Some(stash) = stash {
+                remember_stash_for_conflict(&stash);
+            }
+            Err(err)
+        }
+    }
+}
+
+fn finish_conflict(followup: Followup<'_>) -> Result<String> {
     let staged = stage_resolved_conflicts()?;
     let conflicts = conflicted_files()?;
     if !conflicts.is_empty() {
+        let root = crate::git::repo_root()?;
+        let mut waiting = Vec::new();
+        for path in &conflicts {
+            if awaits_a_side(Path::new(&root), path)? {
+                waiting.push(path.as_str());
+            }
+        }
+        let choose = if waiting.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "\nDeleted on one side, or binary: {}. Select it and press 1 for ours or 2 for theirs.",
+                waiting.join(", ")
+            )
+        };
         anyhow::bail!(
-            "unresolved conflicts remain: {}\nResolve them outside lg, then press v to validate again.",
+            "unresolved conflicts remain: {}{choose}\nResolve them, then press v to validate again.",
             conflicts.join(", ")
         );
     }
@@ -227,7 +377,7 @@ pub fn validate_conflict_resolution(followup: Followup<'_>) -> Result<String> {
     } else if git_path_exists("MERGE_HEAD")? {
         // Edits the resolution needed elsewhere belong to the merge. A file
         // git was never told about is not its to publish.
-        run(&["add", "-u", ":/"])?;
+        run(&["add", "-u"])?;
         out = run_combined(&["commit", "--no-edit"])?;
         if !staged.is_empty() {
             out.push_str(&format!(
@@ -265,14 +415,6 @@ pub fn validate_conflict_resolution(followup: Followup<'_>) -> Result<String> {
     {
         out.push_str("\n\nBackup:\nremoved ");
         out.push_str(&backup);
-    }
-
-    // The conflict is settled, so the changes the flow stashed on the way in
-    // can come back. Leaving them there is how a checkout ends up looking
-    // empty long after the flow that emptied it finished.
-    if let Some(note) = restore_auto_stash_after_conflict() {
-        out.push_str("\n\nStash:\n");
-        out.push_str(&note);
     }
 
     Ok(out)

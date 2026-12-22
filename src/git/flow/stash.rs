@@ -1,6 +1,7 @@
 //! The stash lg takes on the way into a flow, and puts back on the way out.
 
 use anyhow::Result;
+use std::path::PathBuf;
 
 use super::super::{head_branch, run};
 use super::*;
@@ -13,8 +14,6 @@ pub(super) const AUTO_STASH_MERGE_MAIN: &str = "lg flow: auto-stash before mergi
 pub(super) const AUTO_STASH_RELEASE: &str = "lg flow: auto-stash before release";
 
 pub(super) const AUTO_STASH_NEW_BRANCH: &str = "lg flow: auto-stash before branch creation";
-
-const AUTO_STASH_TAGS: [&str; 2] = ["lg flow: auto-stash", "lg: auto-stash"];
 
 pub(super) fn stash_before_branch_change(target: &str, message: &str) -> Result<AutoStash> {
     if head_branch().is_ok_and(|current| current == target) {
@@ -42,8 +41,9 @@ pub(super) fn restore_auto_stash_after_failure(
         return err;
     }
     if merge_or_rebase_in_progress() {
+        stash.leave_for_conflict();
         return anyhow::anyhow!(
-            "{err:#}\nyour uncommitted changes are stashed as \"{message}\"; git stash pop brings them back once this is settled"
+            "{err:#}\nyour uncommitted changes are stashed as \"{message}\"; finishing with v brings them back, and after an abort git stash pop does"
         );
     }
     // The flow may have stopped on another branch, and the stash belongs to
@@ -63,24 +63,47 @@ pub(super) fn restore_auto_stash_after_failure(
     }
 }
 
-/// Bring back what a flow stashed before it ran into the conflict now being
-/// validated. Only lg's own stash is popped, and only while it is the newest
-/// one, so a stash the user made themselves is never pulled out from under
-/// them.
-pub(super) fn restore_auto_stash_after_conflict() -> Option<String> {
-    let subject = newest_stash_subject()?;
-    if !AUTO_STASH_TAGS.iter().any(|tag| subject.contains(tag)) {
-        return None;
-    }
-    match run(&["stash", "pop", "--index"]) {
-        Ok(_) => Some(format!("restored \"{subject}\"")),
-        Err(err) => Some(format!("could not restore \"{subject}\": {err:#}")),
+/// Where a stopped flow notes its stash, in the checkout's own git directory:
+/// the stash commit and the commit the flow stopped on. The conflict can
+/// outlive this run of lg, and other stashes of lg's may be lying around.
+const CONFLICT_STASH_FILE: &str = "lg-conflict-stash";
+
+fn conflict_stash_file() -> Option<PathBuf> {
+    let out = run(&[
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-path",
+        CONFLICT_STASH_FILE,
+    ])
+    .ok()?;
+    Some(PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
+}
+
+/// Note that the stash with commit `stash` belongs to the conflict the
+/// checkout is stopped on now, for finishing that conflict to bring it back.
+pub(crate) fn remember_stash_for_conflict(stash: &str) {
+    if let (Some(file), Some(on)) = (conflict_stash_file(), stopped_on()) {
+        // Without the note the stash is still in the list, as the error says.
+        let _ = std::fs::write(file, format!("{stash} {on}\n"));
     }
 }
 
-fn newest_stash_subject() -> Option<String> {
-    let out = run(&["stash", "list", "-1", "--format=%gs"]).ok()?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    let subject = text.lines().next()?.trim().to_string();
-    (!subject.is_empty()).then_some(subject)
+/// The stash taken by the flow that ran into the conflict now being settled.
+/// One noted for another conflict, given up on since, is not it.
+pub(super) fn stash_of_this_conflict() -> Option<String> {
+    let note = std::fs::read_to_string(conflict_stash_file()?).ok()?;
+    let (stash, on) = note.trim().split_once(' ')?;
+    // Nothing in progress is a resolution committed by hand.
+    let is_this_one = stopped_on().is_none_or(|now| now == on);
+    is_this_one.then(|| stash.to_string())
+}
+
+pub(super) fn restore_stash_of_conflict(stash: &str) -> String {
+    if let Some(file) = conflict_stash_file() {
+        let _ = std::fs::remove_file(file);
+    }
+    match crate::git::stash_pop(stash) {
+        Ok(done) => format!("restored your uncommitted changes ({done})"),
+        Err(err) => format!("could not restore your uncommitted changes: {err:#}"),
+    }
 }

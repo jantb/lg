@@ -87,7 +87,7 @@ pub fn stash_apply(sha: &str) -> Result<String> {
     let reference = stash_ref(sha)?;
     let staged = apply_entry(&reference)?;
     Ok(match staged {
-        Staged::Restored | Staged::InTheFiles => format!("applied {reference}"),
+        Staged::Restored => format!("applied {reference}"),
         Staged::OnlyInTheStash => format!("applied {reference}; {STAGED_LEFT_BEHIND}"),
     })
 }
@@ -110,8 +110,7 @@ const STAGED_LEFT_BEHIND: &str =
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Staged {
     Restored,
-    /// Not staged any more, but all of them are in the files.
-    InTheFiles,
+    /// Some of them differ from the files and no longer fit.
     OnlyInTheStash,
 }
 
@@ -131,20 +130,33 @@ fn apply_entry(reference: &str) -> Result<Staged> {
     let index = format!("{reference}^2");
     let staged = changed_paths(&format!("{reference}^1"), &index)?;
     let edited_after = changed_paths(&index, reference)?;
-    Ok(if staged.iter().any(|path| edited_after.contains(path)) {
-        Staged::OnlyInTheStash
+    let (lost, in_the_files): (Vec<_>, Vec<_>) = staged
+        .into_iter()
+        .partition(|path| edited_after.contains(path));
+    stage_as_in_the_files(&in_the_files)?;
+    Ok(if lost.is_empty() {
+        Staged::Restored
     } else {
-        Staged::InTheFiles
+        Staged::OnlyInTheStash
     })
 }
 
-fn changed_paths(from: &str, to: &str) -> Result<Vec<Vec<u8>>> {
+/// Stage `paths` as they are on disk, deletions included.
+fn stage_as_in_the_files(paths: &[String]) -> Result<()> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let mut args = vec!["update-index", "--add", "--remove", "--"];
+    args.extend(paths.iter().map(String::as_str));
+    run_in_dir(Path::new(&super::repo_root()?), &args)?;
+    Ok(())
+}
+
+fn changed_paths(from: &str, to: &str) -> Result<Vec<String>> {
     let out = run(&["diff", "--name-only", "--no-renames", "-z", from, to, "--"])?;
-    Ok(out
-        .stdout
-        .split(|byte| *byte == 0)
-        .filter(|path| !path.is_empty())
-        .map(<[u8]>::to_vec)
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .split_terminator('\0')
+        .map(str::to_string)
         .collect())
 }
 
@@ -227,6 +239,14 @@ impl AutoStash {
         }
         self.git(&["stash", "drop", &reference])?;
         Ok(())
+    }
+
+    /// Leave the changes stashed until the conflict that stands in their way
+    /// is settled.
+    pub(crate) fn leave_for_conflict(&self) {
+        if let Some(commit) = &self.commit {
+            self.in_its_repo(|| super::flow::remember_stash_for_conflict(commit));
+        }
     }
 
     fn in_its_repo<T>(&self, f: impl FnOnce() -> T) -> T {

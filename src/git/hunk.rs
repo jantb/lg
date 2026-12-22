@@ -170,19 +170,12 @@ pub fn apply_hunk(op: HunkOp, shown: &ShownHunk) -> Result<String> {
         };
     }
     let (current, index) = current_hunk(shown)?;
-    // Only a file that comes or goes with the hunk needs its header along: a
-    // rename or a new mode is a change of its own, which the hunk leaves be. But
-    // for a rename not staged yet, where the index has only the old name's text.
-    let only_old_name_staged = op == HunkOp::Stage && current.old_path != current.path();
-    let patch = if current.is_new || current.is_deleted || only_old_name_staged {
-        current.hunk_patch(index, op.base())
+    let hunk = &current.hunks[index];
+    let patch = if current.is_new || current.is_deleted {
+        current.patch_of(&hunk.placed_on(op.base()))
     } else {
-        current
-            .hunks
-            .get(index)
-            .map(|hunk| current.partial_patch(hunk, op.base()))
-    }
-    .ok_or_else(|| anyhow::anyhow!("hunk {index} of {path} has no patch"))?;
+        patch_within(op, &current, hunk)
+    };
     run_patch(op, path, &patch)?;
     let at = shown.hunk.new_start.max(shown.hunk.old_start);
     Ok(format!("{} hunk at {path}:{at}", op.done()))
@@ -228,7 +221,18 @@ fn apply_picked(op: HunkOp, shown: &ShownHunk, picked: &BTreeSet<usize>) -> Resu
             "those lines cannot be taken on their own: the file has no newline at its end \u{2014} take the whole hunk"
         )
     })?;
-    run_patch(op, &shown.path, &current.partial_patch(&hunk, op.base()))
+    run_patch(op, &shown.path, &patch_within(op, &current, &hunk))
+}
+
+/// The patch for `hunk` in a file that stays. A rename or a new mode is a
+/// change of its own, which the hunk leaves be; but until a rename is staged
+/// the index has the text under the old name only, and staging takes it along.
+fn patch_within(op: HunkOp, file: &FilePatch, hunk: &patch::Hunk) -> String {
+    if op == HunkOp::Stage && file.old_path != file.path() && !file.is_new {
+        file.patch_of(&hunk.placed_on(op.base()))
+    } else {
+        file.partial_patch(hunk, op.base())
+    }
 }
 
 impl HunkOp {

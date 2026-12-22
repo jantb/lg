@@ -82,7 +82,7 @@ fn refuse_merge_commit(sha: &str, what: &str) -> Result<()> {
 pub fn revert_commit(sha: &str) -> Result<String> {
     super::flow::ensure_no_conflict_in_progress()?;
     refuse_merge_commit(sha, "reverting")?;
-    super::overwrite::refuse_replaying(sha, &format!("{sha}^"))?;
+    super::overwrite::refuse_reverting(sha)?;
     replay(&["revert", "--no-edit", sha], "REVERT_HEAD", "revert", sha)
 }
 
@@ -95,7 +95,7 @@ pub fn cherry_pick_commit(sha: &str) -> Result<String> {
     if run(&["merge-base", "--is-ancestor", &spec, "HEAD"]).is_ok() {
         anyhow::bail!("{sha} is already on the current branch");
     }
-    super::overwrite::refuse_replaying(&format!("{sha}^"), sha)?;
+    super::overwrite::refuse_cherry_picking(sha)?;
     replay(
         &["cherry-pick", sha],
         "CHERRY_PICK_HEAD",

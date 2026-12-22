@@ -119,7 +119,7 @@ fn release_current_branch(
         progress();
         run(&["fetch"])?;
         progress();
-        crate::git::overwrite::refuse_merging("@{u}")?;
+        crate::git::overwrite::refuse_going_to("@{u}")?;
         run(&["pull", "--rebase"])?;
     }
     progress();
@@ -140,7 +140,9 @@ fn release_current_branch(
 }
 
 pub(crate) fn update_release_branch_from_main_before_commit() -> Result<Option<String>> {
-    let current_branch = head_branch()?;
+    let Ok(current_branch) = head_branch() else {
+        return Ok(None);
+    };
     if !is_release_branch(&current_branch) {
         return Ok(None);
     }
@@ -159,6 +161,8 @@ pub(crate) fn update_release_branch_from_main_before_commit() -> Result<Option<S
         Err(err) => {
             if !git_path_exists("MERGE_HEAD").unwrap_or(false) {
                 restore_stash_after_failed_checkout(&stashed)?;
+            } else {
+                stashed.leave_for_conflict();
             }
             Err(err)
         }

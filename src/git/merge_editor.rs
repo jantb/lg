@@ -58,7 +58,7 @@ impl MergeSnapshot {
         let original =
             std::fs::read_to_string(full).context("the inline editor requires UTF-8 text")?;
         if original.contains('\0') {
-            bail!("binary conflict; press o to open externally");
+            bail!("binary conflict; press 1 for ours, 2 for theirs, or o to open externally");
         }
         let index = index_entries(root, path)?;
         if index.is_empty() {
@@ -90,14 +90,19 @@ impl MergeSnapshot {
             let blob = run_in_dir(root, &["cat-file", "blob", fields[1]])?.stdout;
             let text = String::from_utf8(blob).context("a conflict side is not UTF-8 text")?;
             if text.contains('\0') {
-                bail!("binary conflict; press o to open externally");
+                bail!("binary conflict; press 1 for ours, 2 for theirs, or o to open externally");
             }
             stages[stage - 1] = text;
             present[stage - 1] = true;
         }
         if !present[1] || !present[2] {
+            let (deleted, changed) = if present[1] {
+                ("theirs", "ours")
+            } else {
+                ("ours", "theirs")
+            };
             bail!(
-                "delete/modify conflict; resolve the file's deletion or retention externally with o"
+                "{deleted} deleted this file and {changed} changed it; press 1 for ours or 2 for theirs"
             );
         }
         // Reconstruct ancestor context in temporary files only. The working

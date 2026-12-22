@@ -152,8 +152,8 @@ pub fn flow_discard_checkout_from_remote_with_progress(
     // Cleaned while the ignore rules are still the ones the files were listed
     // by: resetting an edited .gitignore first would hand over what it hides.
     progress();
+    crate::git::overwrite::refuse_discarding_to(&remote_ref)?;
     run(&["clean", "-fd"])?;
-    crate::git::overwrite::refuse_going_to(&remote_ref)?;
 
     progress();
     run(&["reset", "--hard", &remote_ref])?;
@@ -185,7 +185,7 @@ fn create_feature_branch(
     let configured_remote = crate::preferences::remote();
     run(&["fetch"])?;
     let start_point = if current_branch == configured_base.as_str() {
-        crate::git::overwrite::refuse_merging("@{u}")?;
+        crate::git::overwrite::refuse_going_to("@{u}")?;
         run(&["pull", "--rebase"])?;
         configured_base.as_str().to_string()
     } else {
@@ -269,7 +269,7 @@ pub fn flow_transfer_diff_to_feature_branch_with_progress(
     }
 
     progress();
-    crate::git::overwrite::refuse_replaying(&base_ref, source_branch)?;
+    crate::git::overwrite::refuse_going_to(source_branch)?;
     run(&[
         "checkout",
         "--no-overwrite-ignore",
@@ -328,9 +328,15 @@ pub fn delete_local_branch(name: &str, force: bool) -> Result<String> {
 /// What `git branch -d` would refuse once `name` is no longer checked out,
 /// asked before leaving it: a refusal should not move the checkout.
 fn refuse_unmerged(name: &str, base: &str) -> Result<()> {
-    let merged_into = branch_upstream(name)?
-        .filter(|upstream| ref_exists(upstream))
-        .unwrap_or_else(|| base.to_string());
+    let remote_base = format!("{}/{base}", crate::preferences::remote());
+    // A base only the remote has is what checking it out would start from.
+    let Some(merged_into) = branch_upstream(name)?
+        .into_iter()
+        .chain([base.to_string(), remote_base])
+        .find(|reference| ref_exists(reference))
+    else {
+        return Ok(());
+    };
     if commits_missing_from(&merged_into, name)? > 0 {
         anyhow::bail!("the branch '{name}' is not fully merged");
     }

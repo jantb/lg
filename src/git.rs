@@ -60,8 +60,8 @@ pub use diff::{
     staged_diff,
 };
 pub use flow::{
-    ConflictHunk, ConflictSideCommit, ConflictSides, ConflictedFile, FilePart, Followup,
-    OrphanBranch, abort_in_progress_operation, abort_in_progress_operation_with_cleanup,
+    ConflictHunk, ConflictSide, ConflictSideCommit, ConflictSides, ConflictedFile, FilePart,
+    Followup, OrphanBranch, abort_in_progress_operation, abort_in_progress_operation_with_cleanup,
     abort_in_progress_operation_with_return, checkout_branch, checkout_remote_branch,
     conflict_sides, conflicted_files, delete_local_branch, delete_remote_branch,
     flow_clean_orphan_branches, flow_create_feature_branch, flow_discard_checkout_from_remote,
@@ -70,7 +70,8 @@ pub use flow::{
     flow_release_current_with_progress, flow_reset_branch_from_main,
     flow_reset_branch_from_main_with_progress, flow_transfer_diff_to_feature_branch,
     flow_transfer_diff_to_feature_branch_with_progress, holds_conflict_marker, is_safety_ref,
-    marker_line, orphan_branches, stage_resolved_conflicts, validate_conflict_resolution,
+    marker_line, orphan_branches, stage_resolved_conflicts, take_conflict_side,
+    validate_conflict_resolution,
 };
 pub use history::{
     amend_commit, cherry_pick_commit, commit_message, full_sha, head_commit_message,

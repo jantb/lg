@@ -707,3 +707,42 @@ fn a_new_conflict_starts_from_its_first_file_when_nothing_was_edited() {
     assert_eq!(app.state.conflict.idx, 0);
     assert!(app.state.conflict.preview.is_none());
 }
+
+#[test]
+fn a_file_one_side_deleted_is_settled_by_picking_a_side() {
+    for (key, kept) in [('1', false), ('2', true)] {
+        let dir = tempfile::tempdir().unwrap();
+        let at = dir.path();
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .args(["-c", "user.name=T", "-c", "user.email=t@example.com"])
+                .args(args)
+                .current_dir(at)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        };
+        assert!(git(&["init", "-q", "-b", "main"]));
+        fs::write(at.join("gone.txt"), "base\n").unwrap();
+        assert!(git(&["add", "-A"]) && git(&["commit", "-qm", "base"]));
+        assert!(git(&["checkout", "-qb", "other"]));
+        fs::write(at.join("gone.txt"), "changed\n").unwrap();
+        assert!(git(&["commit", "-qam", "change"]) && git(&["checkout", "-q", "main"]));
+        assert!(git(&["rm", "-q", "gone.txt"]) && git(&["commit", "-qm", "delete"]));
+        assert!(!git(&["merge", "other"]));
+
+        lg::git::with_repo(at, || {
+            let mut app = HeadlessApp::new(TestBackend::new(160, 42)).unwrap();
+            app.state.repo_root = Some(at.to_string_lossy().into_owned());
+            app.state.set_conflicts(vec!["gone.txt".into()]);
+            app.state.modal = Modal::Conflict;
+            app.render().unwrap();
+            app.send_key(KeyEvent::new(KeyCode::Char(key), KeyModifiers::NONE))
+                .unwrap();
+            app.render().unwrap();
+            assert!(lg::git::conflicted_files().unwrap().is_empty());
+        });
+        assert_eq!(at.join("gone.txt").exists(), kept);
+    }
+}

@@ -152,7 +152,8 @@ impl FilePatch {
         .patch_of(&hunk.placed_on(base))
     }
 
-    fn patch_of(&self, hunk: &Hunk) -> String {
+    /// `hunk` with the file's own header, whatever else that changes.
+    pub fn patch_of(&self, hunk: &Hunk) -> String {
         let mut out = String::new();
         if self.header.is_empty() {
             push_line(

@@ -4,16 +4,38 @@
 
 use anyhow::Result;
 
-use super::{run, run_combined};
+use super::{checked_output, git_command, run, run_combined};
 
-/// Refuse when moving the checkout to `sha` would write over such a file.
+/// Refuse when moving the checkout to `sha` would write over such a file. A
+/// rebase onto `sha` goes there first, and is asked about here too.
 pub(super) fn refuse_going_to(sha: &str) -> Result<()> {
-    refuse(&["HEAD", sha], sha)
+    refuse(in_the_way(sha, |_| true)?)
 }
 
-/// Refuse when replaying the change from `before` to `after` would.
-pub(super) fn refuse_replaying(before: &str, after: &str) -> Result<()> {
-    refuse(&[before, after], after)
+/// The same for a move that is meant to throw away whatever git lists as
+/// untracked: only an ignored file, which it never listed, is in the way.
+pub(super) fn refuse_discarding_to(sha: &str) -> Result<()> {
+    refuse(in_the_way(sha, |path| {
+        run(&["check-ignore", "-q", "--", &format!("./{path}")]).is_ok()
+    })?)
+}
+
+/// Refuse when putting the change `sha` made on top of HEAD would.
+pub(super) fn refuse_cherry_picking(sha: &str) -> Result<()> {
+    match super::full_sha(&format!("{sha}^")) {
+        Ok(parent) => refuse_result_of(&[&format!("--merge-base={parent}"), "HEAD", sha]),
+        // The first commit brings in everything it has.
+        Err(_) => refuse_going_to(sha),
+    }
+}
+
+/// Refuse when taking the change `sha` made back out of HEAD would.
+pub(super) fn refuse_reverting(sha: &str) -> Result<()> {
+    match super::full_sha(&format!("{sha}^")) {
+        Ok(parent) => refuse_result_of(&[&format!("--merge-base={sha}"), "HEAD", &parent]),
+        // Without the first commit's change there is only less.
+        Err(_) => Ok(()),
+    }
 }
 
 /// Merge `reference` into what is checked out, unless that would.
@@ -25,34 +47,62 @@ pub(super) fn merge(flags: &[&str], reference: &str) -> Result<String> {
     run_combined(&args)
 }
 
-/// Refuse when merging `reference` would. What both sides had where they
-/// parted is not brought in, whatever has become of it here since.
+/// Refuse when merging `reference` would.
 pub(super) fn refuse_merging(reference: &str) -> Result<()> {
-    let Ok(base) = run(&["merge-base", "HEAD", reference]) else {
+    if super::full_sha("HEAD").is_err() {
+        return refuse_going_to(reference);
+    }
+    if run(&["merge-base", "HEAD", reference]).is_err() {
+        // Nothing in common: git turns the merge down, and says why.
         return Ok(());
-    };
-    let base = String::from_utf8_lossy(&base.stdout).trim().to_string();
-    refuse(&[&base, reference], reference)
+    }
+    refuse_result_of(&["HEAD", reference])
 }
 
-fn refuse(range: &[&str; 2], sha: &str) -> Result<()> {
-    if let Some(path) = in_the_way(range, sha)? {
+/// Refuse when a merge that comes out as `git merge-tree` says would. Asking
+/// for the result takes in what only it shows: a file the other side changed
+/// that is no longer tracked here, or one that follows a renamed folder.
+fn refuse_result_of(merge: &[&str]) -> Result<()> {
+    let mut args = vec!["merge-tree", "--write-tree", "--name-only", "--no-messages"];
+    args.extend_from_slice(merge);
+    let out = git_command(&args).output()?;
+    // One is a result with conflicts in it.
+    let out = if out.status.code() == Some(1) {
+        out
+    } else {
+        checked_output(out, "git merge-tree")?
+    };
+    let text = String::from_utf8_lossy(&out.stdout);
+    let tree = text.lines().next().unwrap_or_default().trim();
+    refuse_going_to(tree)
+}
+
+fn refuse(found: Option<String>) -> Result<()> {
+    if let Some(path) = found {
         anyhow::bail!("{path} is not tracked now and would be overwritten; move it away first");
     }
     Ok(())
 }
 
-fn in_the_way(range: &[&str; 2], sha: &str) -> Result<Option<String>> {
+/// The first file git does not track that `target` has something else for.
+fn in_the_way(target: &str, counts: impl Fn(&str) -> bool) -> Result<Option<String>> {
     let root = super::repo_root()?;
     let root = std::path::Path::new(&root);
+    let here = match super::full_sha("HEAD") {
+        Ok(head) => head,
+        Err(_) => {
+            let empty = super::run_with_input(&["hash-object", "-t", "tree", "--stdin"], "")?;
+            String::from_utf8_lossy(&empty.stdout).trim().to_string()
+        }
+    };
     let out = run(&[
         "diff",
         "--name-only",
         "--no-renames",
         "--diff-filter=A",
         "-z",
-        range[0],
-        range[1],
+        &here,
+        target,
         "--",
     ])?;
     for path in out.stdout.split(|byte| *byte == 0) {
@@ -68,7 +118,7 @@ fn in_the_way(range: &[&str; 2], sha: &str) -> Result<Option<String>> {
         let Some(taken) = taken.and_then(|at| at.to_str()) else {
             continue;
         };
-        if !is_tracked_only(root, taken)? && !is_the_same(root, taken, sha)? {
+        if !is_tracked_only(root, taken)? && !is_the_same(root, taken, target)? && counts(taken) {
             return Ok(Some(taken.to_string()));
         }
     }
@@ -104,6 +154,16 @@ fn is_the_same(root: &std::path::Path, path: &str, sha: &str) -> Result<bool> {
     let (Some(mode), Some(_), Some(object)) = (fields.next(), fields.next(), fields.next()) else {
         return Ok(false);
     };
+    is_object(root, path, mode, object)
+}
+
+/// Whether what is at `path` is the file, link or submodule git calls `object`.
+pub(super) fn is_object(
+    root: &std::path::Path,
+    path: &str,
+    mode: &str,
+    object: &str,
+) -> Result<bool> {
     let file = root.join(path);
     let found = std::fs::symlink_metadata(&file)?;
     let hash = match mode {

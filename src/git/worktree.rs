@@ -502,8 +502,12 @@ fn main_branch_host(worktrees: &[Worktree]) -> Result<PathBuf> {
         anyhow::bail!("commit or stash the changes in {} first", main.path);
     }
     let dir = PathBuf::from(&main.path);
-    run_in_dir(&dir, &["checkout", configured_base.as_str()])
-        .with_context(|| format!("no checkout holds {configured_base}"))?;
+    let args = [
+        "checkout",
+        "--no-overwrite-ignore",
+        configured_base.as_str(),
+    ];
+    run_in_dir(&dir, &args).with_context(|| format!("no checkout holds {configured_base}"))?;
     Ok(dir)
 }
 

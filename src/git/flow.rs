@@ -26,10 +26,11 @@ pub use branch::{
     orphan_branches,
 };
 pub use conflict::{
-    ConflictHunk, ConflictSideCommit, ConflictSides, ConflictedFile, FilePart, Followup,
-    abort_in_progress_operation, abort_in_progress_operation_with_cleanup,
+    ConflictHunk, ConflictSide, ConflictSideCommit, ConflictSides, ConflictedFile, FilePart,
+    Followup, abort_in_progress_operation, abort_in_progress_operation_with_cleanup,
     abort_in_progress_operation_with_return, conflict_sides, conflicted_files,
-    holds_conflict_marker, marker_line, stage_resolved_conflicts, validate_conflict_resolution,
+    holds_conflict_marker, marker_line, stage_resolved_conflicts, take_conflict_side,
+    validate_conflict_resolution,
 };
 pub use merge_main::{
     flow_merge_main_into_all_local_branches, flow_merge_main_into_current,
@@ -40,8 +41,9 @@ pub use release::{flow_release_current, flow_release_current_with_progress};
 pub use safety::is_safety_ref;
 
 use branch::restore_stash_after_failed_checkout;
-use conflict::merge_or_rebase_in_progress;
+use conflict::{merge_or_rebase_in_progress, stopped_on};
 use safety::*;
+pub(super) use stash::remember_stash_for_conflict;
 use stash::*;
 
 fn summary_with_stash_notice(mut summary: String, stashed: &AutoStash) -> String {
